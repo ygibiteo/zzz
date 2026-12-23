@@ -1,0 +1,12 @@
+# Build output
+dist/
+*.exe
+*.test
+*.out
+
+# Local multi-repo work with zzz-server
+go.work
+go.work.sum
+
+# macOS
+.DS_Store
