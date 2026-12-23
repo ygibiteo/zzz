@@ -64,10 +64,11 @@ type box struct {
 }
 
 // components labels the connected regions of mask (w×h, row-major) and returns their boxes in mask coordinates.
-func components(mask []bool, w, h int, eight bool) []box {
-	seen := make([]bool, len(mask))
+// seen (zeroed, as long as mask) and stack are the caller's buffers.
+func components(mask []bool, w, h int, eight bool, seen []bool, stackBuf *[]int) []box {
 	var out []box
-	stack := make([]int, 0, 1024)
+	stack := (*stackBuf)[:0]
+	defer func() { *stackBuf = stack }()
 	for start := range mask {
 		if !mask[start] || seen[start] {
 			continue

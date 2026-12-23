@@ -2,17 +2,20 @@
 //
 //	go run ./cmd/replay testdata          what every crop reads as
 //	go run ./cmd/replay -check testdata   the CI check: fails on any wrong answer
+//	go run ./cmd/replay -time testdata    what each step of a frame costs at 4K, against the budget
 //
-// The check runs three tests. 1: every crop against the full library must read exactly as captures.json says,
+// The check runs four tests. 1: every crop against the full library must read exactly as captures.json says,
 // martial art and cooldown numbers. 2: each state capture with its own look removed (a state nobody captured) may
 // come out unknown, never wrong. 3: with a martial art removed (a new one after a patch), its crops must come out
-// unknown. It also fails if internal/icons/library.json no longer matches the crops.
+// unknown. 4: synthetic cooldown layers half and 60% over both icons of every base crop, with and without its own
+// looks, may come out unknown, never wrong. It also fails if internal/icons/library.json no longer matches the crops.
 package main
 
 import (
 	"bytes"
 	"flag"
 	"fmt"
+	"image"
 	"os"
 	"time"
 
@@ -28,10 +31,15 @@ type reading struct {
 
 func main() {
 	check := flag.Bool("check", false, "fail on any wrong answer")
+	timing := flag.Bool("time", false, "measure what each step of a frame costs at 4K")
 	flag.Parse()
 	dir := "testdata"
 	if flag.NArg() > 0 {
 		dir = flag.Arg(0)
+	}
+	run := run
+	if *timing {
+		run = func(dir string, _ bool) error { return measure(dir) }
 	}
 	if err := run(dir, *check); err != nil {
 		fmt.Fprintln(os.Stderr, "replay:", err)
@@ -139,11 +147,73 @@ func run(dir string, check bool) error {
 	}
 	fmt.Printf("  %d unknown, %d wrong of %d\n", removedUnknown, removed-removedUnknown, removed)
 
+	fmt.Println("4. Synthetic cooldown layers on both icons of every base crop: unknown is fine, wrong is not")
+	for _, share := range []float64{0.5, 0.6} {
+		var full, alone [3]int // right, unknown, wrong
+		for _, c := range caps {
+			if c.Look != "base" {
+				continue
+			}
+			f, l, err := c.Frame(dir)
+			if err != nil {
+				return err
+			}
+			f.Img = cloneRGBA(f.Img)
+			coverIcon(f.Img, f.Diamond(l.Q, l.Half), share)
+			coverIcon(f.Img, f.Diamond(l.Special, l.Half), share)
+			ics := captures.ReadIcons(f, l, digits)
+			name, art := c.Name, c.Owner()
+			tally := func(t *[3]int, res detect.Result, how string) {
+				switch res.Art {
+				case art:
+					t[0]++
+				case "":
+					t[1]++
+				default:
+					t[2]++
+					failf("%s %.0f%% covered read as %s (%s)", name, 100*share, res.Art, how)
+				}
+			}
+			tally(&full, lib.Identify(ics, nil), "full library")
+			tally(&alone, lib.Identify(ics, func(lk detect.Look) bool { return lk.Source == name }), "own looks removed")
+		}
+		fmt.Printf("  %.0f%% covered: full library %d right, %d unknown, %d wrong; own looks removed %d right, %d unknown, %d wrong\n",
+			100*share, full[0], full[1], full[2], alone[0], alone[1], alone[2])
+	}
+
 	fmt.Printf("%d failures, %v\n", failures, time.Since(start).Round(time.Millisecond))
 	if check && failures > 0 {
 		return fmt.Errorf("%d failures", failures)
 	}
 	return nil
+}
+
+func cloneRGBA(src *image.RGBA) *image.RGBA {
+	dst := image.NewRGBA(src.Bounds())
+	copy(dst.Pix, src.Pix)
+	return dst
+}
+
+// coverIcon draws a cooldown layer over the top share of an icon's height the way the game does: dark above the
+// edge, the face dimmed below it (a ready face is 0.64–0.92 bright in the captures, a cooling icon's uncovered part
+// 0.40–0.46). It draws no number, so test 4 checks the uncovered part alone.
+func coverIcon(img *image.RGBA, d detect.Diamond, share float64) {
+	edge := d.CY - d.Half + share*2*d.Half
+	for y := int(d.CY - d.Half); y <= int(d.CY+d.Half); y++ {
+		for x := int(d.CX - d.Half); x <= int(d.CX+d.Half); x++ {
+			if !image.Pt(x, y).In(img.Bounds()) {
+				continue
+			}
+			k := 0.6
+			if float64(y)+0.5 < edge {
+				k = 0.22
+			}
+			p := img.Pix[img.PixOffset(x, y):]
+			for c := range 3 {
+				p[c] = uint8(float64(p[c]) * k)
+			}
+		}
+	}
 }
 
 func show(art string) string {

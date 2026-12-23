@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // GlyphW × GlyphH is the grid every glyph is stretched onto before matching.
@@ -39,11 +40,32 @@ type contrastMap struct {
 	onDark bool
 }
 
+// glyphScratch holds Glyphs' buffers between calls: cooling icons have their number read several times a second.
+type glyphScratch struct {
+	v, mean    []float32
+	integral   []float64
+	mask, seen []bool
+	stack      []int
+}
+
+var glyphPool = sync.Pool{New: func() any { return new(glyphScratch) }}
+
+// grow returns s resized to n, zeroed, reusing its memory when it is big enough.
+func grow[T any](s []T, n int) []T {
+	if cap(s) < n {
+		return make([]T, n)
+	}
+	s = s[:n]
+	clear(s)
+	return s
+}
+
 // newContrastMap computes brightness and its local mean over a window about as tall as the text (a box filter
 // through an integral image), so the mean is mostly background.
-func newContrastMap(img *image.RGBA, x0, y0, w, h, win int) *contrastMap {
-	m := &contrastMap{x0: x0, y0: y0, w: w, h: h, v: make([]float32, w*h), mean: make([]float32, w*h)}
-	integral := make([]float64, (w+1)*(h+1))
+func newContrastMap(img *image.RGBA, x0, y0, w, h, win int, sc *glyphScratch) *contrastMap {
+	sc.v, sc.mean, sc.integral = grow(sc.v, w*h), grow(sc.mean, w*h), grow(sc.integral, (w+1)*(h+1))
+	m := &contrastMap{x0: x0, y0: y0, w: w, h: h, v: sc.v, mean: sc.mean}
+	integral := sc.integral
 	for y := range h {
 		var row float64
 		for x := range w {
@@ -98,9 +120,12 @@ func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) 
 	if w <= 0 || h <= 0 {
 		return nil, 0
 	}
-	cm := newContrastMap(img, x0, y0, w, h, max(9, h/2))
+	sc := glyphPool.Get().(*glyphScratch)
+	defer glyphPool.Put(sc)
+	cm := newContrastMap(img, x0, y0, w, h, max(9, h/2), sc)
 	cm.onDark = onDark
-	mask := make([]bool, w*h)
+	sc.mask = grow(sc.mask, w*h)
+	mask := sc.mask
 	for y := range h {
 		for x := range w {
 			if inBounds(img, x0+x, y0+y) {
@@ -108,8 +133,9 @@ func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) 
 			}
 		}
 	}
+	sc.seen = grow(sc.seen, w*h)
 	var comps []box
-	for _, c := range components(mask, w, h, true) {
+	for _, c := range components(mask, w, h, true, sc.seen, &sc.stack) {
 		if c.N >= 3 {
 			comps = append(comps, c)
 		}

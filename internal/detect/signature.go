@@ -3,6 +3,7 @@ package detect
 import (
 	"image"
 	"math"
+	"sync"
 )
 
 // Grid is the signature resolution: a 24×24 brightness grid over the inner diamond.
@@ -135,18 +136,192 @@ var placements = func() (out []Diamond) {
 	return
 }()
 
+// unit is a signature over every cell of the inner diamond, shifted to zero mean and scaled to length 1, so NCC
+// over every cell is a dot product: ready icons and looks are compared this way, and looks never change.
+type unit [Grid * Grid]float32
+
+func toUnit(c *Cells) (u unit) {
+	var mean float64
+	n := 0
+	for i := range c.Mean {
+		if cellInside[i] {
+			mean += float64(c.Mean[i])
+			n++
+		}
+	}
+	mean /= float64(n)
+	var norm float64
+	for i := range c.Mean {
+		if cellInside[i] {
+			v := float64(c.Mean[i]) - mean
+			u[i] = float32(v)
+			norm += v * v
+		}
+	}
+	// A flat signature compares as 0 with anything, as in ncc.
+	if norm == 0 {
+		return unit{}
+	}
+	k := float32(1 / math.Sqrt(norm))
+	for i := range u {
+		u[i] *= k
+	}
+	return u
+}
+
+func dot(a, b *unit) float64 {
+	var s float64
+	for i := range a {
+		s += float64(a[i] * b[i])
+	}
+	return s
+}
+
 // live is one HUD icon sampled at every placement, with the cells that can be compared.
 type live struct {
 	cells   []Cells
+	units   []unit // cells as units
 	visible mask
 }
 
-func sampleLive(img *image.RGBA, d Diamond) live {
-	l := live{cells: make([]Cells, len(placements))}
+// bestUnit and worstUnit are best and worst over every cell.
+func (l *live) bestUnit(t *unit) float64 {
+	v := -1.0
+	for i := range l.units {
+		v = max(v, dot(&l.units[i], t))
+	}
+	return v
+}
+
+func (l *live) worstUnit(t *unit) float64 {
+	v := 1.0
+	for i := range l.units {
+		v = min(v, dot(&l.units[i], t))
+	}
+	return v
+}
+
+// sampleLive samples the icon at every placement into cells and units (reused when they have room).
+func sampleLive(img *image.RGBA, d Diamond, cells []Cells, units []unit) live {
+	if cap(cells) < len(placements) {
+		cells = make([]Cells, len(placements))
+	}
+	if cap(units) < len(placements) {
+		units = make([]unit, len(placements))
+	}
+	l := live{cells: cells[:len(placements)], units: units[:len(placements)]}
+	// One summed-area table for the region every placement can reach (±6% shift, up to 106% size), so each of the
+	// 125 samples costs 4 lookups a cell instead of a pass over every pixel.
+	reach := (0.06 + innerShare*1.06) * d.Half
+	t := newSumTable(img, image.Rect(int(math.Floor(d.CX-reach))-1, int(math.Floor(d.CY-reach))-1,
+		int(math.Ceil(d.CX+reach))+2, int(math.Ceil(d.CY+reach))+2))
+	defer sumPool.Put(t)
 	for i, p := range placements {
-		l.cells[i] = Sample(img, Diamond{CX: d.CX + p.CX*d.Half, CY: d.CY + p.CY*d.Half, Half: d.Half * p.Half})
+		l.cells[i] = t.sample(img, Diamond{CX: d.CX + p.CX*d.Half, CY: d.CY + p.CY*d.Half, Half: d.Half * p.Half})
+		l.units[i] = toUnit(&l.cells[i])
 	}
 	return l
+}
+
+var sumPool = sync.Pool{New: func() any { return new(sumTable) }}
+
+// sumTable holds running sums of brightness and of near-white pixels over a rectangle of the image (zero outside
+// the image), so any box's sum is 4 lookups.
+type sumTable struct {
+	r            image.Rectangle
+	w            int
+	bright, wht  []float64 // (w+1)×(h+1), row 0 and column 0 zero
+	inX0, inX1   int       // the part of r inside the image
+	inY0, inY1   int
+	xCell, yCell [Grid + 1]int // scratch: first pixel of each cell column and row
+}
+
+// newSumTable fills a table from the pool; the caller puts it back.
+func newSumTable(img *image.RGBA, r image.Rectangle) *sumTable {
+	w, h := r.Dx(), r.Dy()
+	t := sumPool.Get().(*sumTable)
+	t.r, t.w = r, w
+	t.bright, t.wht = grow(t.bright, (w+1)*(h+1)), grow(t.wht, (w+1)*(h+1))
+	in := r.Intersect(img.Bounds())
+	t.inX0, t.inX1, t.inY0, t.inY1 = in.Min.X, in.Max.X, in.Min.Y, in.Max.Y
+	for y := range h {
+		var rowB, rowW float64
+		for x := range w {
+			if px, py := r.Min.X+x, r.Min.Y+y; inBounds(img, px, py) {
+				v := brightness(img, px, py)
+				rowB += v
+				if v >= 0.82 && saturation(img, px, py) <= 0.15 {
+					rowW++
+				}
+			}
+			i := (y+1)*(w+1) + x + 1
+			t.bright[i] = t.bright[i-w-1] + rowB
+			t.wht[i] = t.wht[i-w-1] + rowW
+		}
+	}
+	return t
+}
+
+// box sums the table over pixels [x0,x1)×[y0,y1), clipped to the table.
+func (t *sumTable) box(s []float64, x0, y0, x1, y1 int) float64 {
+	x0, x1 = max(x0, t.r.Min.X)-t.r.Min.X, min(x1, t.r.Max.X)-t.r.Min.X
+	y0, y1 = max(y0, t.r.Min.Y)-t.r.Min.Y, min(y1, t.r.Max.Y)-t.r.Min.Y
+	if x1 <= x0 || y1 <= y0 {
+		return 0
+	}
+	w := t.w + 1
+	return s[y1*w+x1] - s[y0*w+x1] - s[y1*w+x0] + s[y0*w+x0]
+}
+
+// sample gives the same cells as Sample. Sample puts a pixel in the cell its center falls in, so each cell is a
+// box of whole pixels; the cell edges are found by walking the same pixels Sample visits.
+func (t *sumTable) sample(img *image.RGBA, d Diamond) Cells {
+	inner := innerShare * d.Half
+	// edges[g] is the first pixel of cell g, edges[Grid] the first one past the last cell.
+	cells := func(lo, hi int, c float64, edges *[Grid + 1]int) {
+		for i := range edges {
+			edges[i] = hi + 1
+		}
+		for p := hi; p >= lo; p-- {
+			if g := int((float64(p) + 0.5 - c + inner) / (2 * inner) * Grid); g >= 0 {
+				edges[min(g, Grid)] = p
+			}
+		}
+		// A cell no pixel falls in starts where the next one does, so it is empty.
+		for g := Grid - 1; g >= 0; g-- {
+			edges[g] = min(edges[g], edges[g+1])
+		}
+	}
+	cells(int(math.Floor(d.CX-inner)), int(math.Ceil(d.CX+inner)), d.CX, &t.xCell)
+	cells(int(math.Floor(d.CY-inner)), int(math.Ceil(d.CY+inner)), d.CY, &t.yCell)
+	var c Cells
+	for gy := range Grid {
+		y0, y1 := t.yCell[gy], t.yCell[gy+1]
+		for gx := range Grid {
+			i := gy*Grid + gx
+			if !cellInside[i] {
+				continue
+			}
+			x0, x1 := t.xCell[gx], t.xCell[gx+1]
+			// Sample counts only the cell's pixels inside the image.
+			n := 0
+			if w, h := min(x1, t.inX1)-max(x0, t.inX0), min(y1, t.inY1)-max(y0, t.inY0); w > 0 && h > 0 {
+				n = w * h
+			}
+			if n == 0 {
+				// As in Sample: the pixel under the cell center.
+				x := d.CX - inner + (float64(gx)+0.5)/Grid*2*inner
+				y := d.CY - inner + (float64(gy)+0.5)/Grid*2*inner
+				if inBounds(img, int(x), int(y)) {
+					c.Mean[i] = float32(brightness(img, int(x), int(y)))
+				}
+				continue
+			}
+			c.Mean[i] = float32(t.box(t.bright, x0, y0, x1, y1) / float64(n))
+			c.White[i] = float32(t.box(t.wht, x0, y0, x1, y1) / float64(n))
+		}
+	}
+	return c
 }
 
 // center is the unshifted placement.

@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"sort"
+	"sync"
 )
 
 // Kind is what an icon shows.
@@ -26,17 +27,48 @@ type State struct {
 	Covered   float64 // cooling: share of the height covered by the layer, top down
 	Number    string  // cooling: the digits read on the icon
 	NumScore  float64
-	rows      [Grid]float64 // face share per grid row
+	// The face color taken from the bottom rows: hue in degrees, saturation and brightness, 0–1.
+	RefHue, RefSat, RefBright float64
+	rows                      [Grid]float64 // face share per grid row
+}
+
+// GuildFace reports whether a reading shows the guild skill itself: its orange face, ready or dimmed below a
+// cooldown's edge with the number on it. Outside Guild War the same spot holds other things that the state reader
+// can take for ready (purple faces, hue 262–272°) or cooling (beige, saturation 0.13–0.32, never a number); the
+// guild skill's face is hue 27°, saturation 0.39.
+func GuildFace(st State) bool {
+	orange := st.RefHue >= 15 && st.RefHue <= 40 && st.RefSat >= 0.33
+	switch st.Kind {
+	case Ready:
+		return orange
+	case Cooling:
+		return orange && st.Number != ""
+	}
+	return false
 }
 
 type hsv struct{ v, s, h float64 }
+
+// stateScratch holds ReadState's buffers between calls: the client reads an icon on every frame.
+type stateScratch struct {
+	rows             [Grid][]hsv
+	ref              []hsv
+	vs, sv, ss, allV []float64
+}
+
+var statePool = sync.Pool{New: func() any { return new(stateScratch) }}
 
 // ReadState reads one icon without assuming its face color. Most faces are beige, but Everspring Umbrella's Q is
 // red, Museflow Waist Drum's Special gold, the guild skill orange. The face color comes from the icon's own bottom
 // rows, which a cooldown uncovers first and covers last.
 func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
+	sc := statePool.Get().(*stateScratch)
+	defer statePool.Put(sc)
 	inner := innerShare * d.Half
-	var rows [Grid][]hsv
+	rows := &sc.rows
+	for i := range rows {
+		rows[i] = rows[i][:0]
+	}
 	for y := int(math.Floor(d.CY - inner)); y <= int(math.Ceil(d.CY+inner)); y++ {
 		gy := int((float64(y) + 0.5 - (d.CY - inner)) / (2 * inner) * Grid)
 		if gy < 0 || gy >= Grid {
@@ -52,21 +84,23 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 	}
 
 	// The face reference: the median color of the bottom rows' non-ink pixels (ink is the darkest third).
-	var ref []hsv
+	ref := sc.ref[:0]
 	for gy := 17; gy <= 21; gy++ {
 		ref = append(ref, rows[gy]...)
 	}
-	var vs []float64
+	sc.ref = ref
+	vs := sc.vs[:0]
 	for _, p := range ref {
 		vs = append(vs, p.v)
 	}
+	sc.vs = vs
 	sort.Float64s(vs)
 	var st State
 	refV, refS, refH := 0.0, 0.0, 0.0
 	faceAtBottom := false
 	if len(vs) > 0 {
 		cut := vs[len(vs)/3]
-		var sv, ss []float64
+		sv, ss := sc.sv[:0], sc.ss[:0]
 		var hx, hy float64
 		for _, p := range ref {
 			if p.v >= cut {
@@ -76,10 +110,12 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 				hy += math.Sin(p.h * math.Pi / 180)
 			}
 		}
+		sc.sv, sc.ss = sv, ss
 		sort.Float64s(sv)
 		sort.Float64s(ss)
 		refV, refS = sv[len(sv)/2], ss[len(ss)/2]
 		refH = math.Mod(math.Atan2(hy, hx)*180/math.Pi+360, 360)
+		st.RefHue, st.RefSat, st.RefBright = refH, refS, refV
 		// The bottom is a face if it is mostly one even color, bright enough to be a face, and colored (a cooling
 		// layer or an inactive icon is near black; a white Light, Heavy or TAB face is colorless).
 		like := 0
@@ -106,24 +142,28 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 		all += len(rows[gy])
 	}
 	st.FaceShare = float64(allFace) / float64(max(1, all))
+	// A charge badge ("2") can sit on a ready icon's top tip, so ready doesn't look at the top rows. A ready icon's
+	// number is never used, so it isn't read: the number is the costly part of a frame.
+	if faceAtBottom && refV >= readyBrightness && st.FaceShare >= 0.4 {
+		st.Kind = Ready
+		return st
+	}
 	st.Number, st.NumScore = readNumber(img, d, digits)
 
 	top := (st.rows[2] + st.rows[3] + st.rows[4]) / 3
-	var allV []float64
+	allV := sc.allV[:0]
 	for gy := range Grid {
 		for _, p := range rows[gy] {
 			allV = append(allV, p.v)
 		}
 	}
+	sc.allV = allV
 	sort.Float64s(allV)
 	medianV := 0.0
 	if len(allV) > 0 {
 		medianV = allV[len(allV)/2]
 	}
 	switch {
-	// A charge badge ("2") can sit on a ready icon's top tip, so ready doesn't look at the top rows.
-	case faceAtBottom && refV >= readyBrightness && st.FaceShare >= 0.4:
-		st.Kind = Ready
 	case st.Number != "" || (faceAtBottom && refV < readyBrightness && top < 0.1):
 		st.Kind = Cooling
 		edge := Grid

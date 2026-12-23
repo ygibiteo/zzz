@@ -33,10 +33,22 @@ type Capture struct {
 	// Crop is the part of the client area kept, in client pixels: the skill cluster with a margin, never the UID.
 	Crop   Rect   `json:"crop"`
 	Layout string `json:"layout"` // advanced or simple
+	// Art is the martial art in hand, which owns the capture's looks. Empty means Expect.Art. It differs when
+	// nothing on screen can tell the martial art apart (Vernal Umbrella's active Special, with its Q gone), so
+	// the expected reading is unknown even though the look is Vernal's.
+	Art string `json:"art,omitempty"`
 	// Look is what the capture adds to the library: "base" (Q and Special), "q" or "special" (a state of that
 	// icon), or "" (nothing; a test only).
 	Look   string `json:"look,omitempty"`
 	Expect Expect `json:"expect"`
+}
+
+// Owner is the martial art the capture's looks belong to.
+func (c Capture) Owner() string {
+	if c.Art != "" {
+		return c.Art
+	}
+	return c.Expect.Art
 }
 
 // Expect is what the replay check requires.
@@ -96,6 +108,9 @@ func BuildLooks(dir string, caps []Capture, digits []detect.GlyphTemplate) ([]de
 		default:
 			return nil, fmt.Errorf("%s: unknown look %q", c.Name, c.Look)
 		}
+		if c.Owner() == "" {
+			return nil, fmt.Errorf("%s: a look needs a martial art: set art or expect.art", c.Name)
+		}
 		f, l, err := c.Frame(dir)
 		if err != nil {
 			return nil, err
@@ -114,7 +129,7 @@ func BuildLooks(dir string, caps []Capture, digits []detect.GlyphTemplate) ([]de
 			case detect.Cooling:
 				return nil, fmt.Errorf("%s: the %s icon is cooling, so it can't be a look", c.Name, slot)
 			}
-			looks = append(looks, detect.Look{Art: c.Expect.Art, Slot: slot, Kind: kind, Source: c.Name, Cells: detect.Sample(f.Img, d)})
+			looks = append(looks, detect.Look{Art: c.Owner(), Slot: slot, Kind: kind, Source: c.Name, Cells: detect.Sample(f.Img, d)})
 		}
 	}
 	return looks, nil

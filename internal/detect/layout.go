@@ -8,10 +8,13 @@ type Point struct{ X, Y float64 }
 // Layout is where the skill cluster's icons sit in one display mode, measured on 4K, 2K and 1080p captures.
 // Half is an icon's half-diagonal as a share of the client height; the HUD scales with the height.
 type Layout struct {
-	Name                   string
-	Q, Special, TAB, Guild Point
-	Half                   float64
+	Name              string
+	Q, Special, Guild Point
+	Half              float64
 }
+
+// HasGuild reports whether the layout knows where the guild skill sits.
+func (l Layout) HasGuild() bool { return l.Guild != Point{} }
 
 var (
 	// Advanced is the game's default display mode. Positions are the same within 1 px on every capture.
@@ -19,7 +22,6 @@ var (
 		Name:    "advanced",
 		Q:       Point{0.7659, 0.9187},
 		Special: Point{0.8005, 0.9187},
-		TAB:     Point{0.8347, 0.9187},
 		Guild:   Point{0.8508, 0.8611},
 		Half:    0.0250,
 	}
@@ -28,14 +30,16 @@ var (
 		Name:    "simple",
 		Q:       Point{0.8063, 0.8538},
 		Special: Point{0.8365, 0.7996},
-		TAB:     Point{0.8363, 0.9060},
 		Half:    0.0345,
 	}
 )
 
+// Layouts lists the display modes zzz knows, the default first.
+var Layouts = []Layout{Advanced, Simple}
+
 // LayoutByName returns the layout called name, or false.
 func LayoutByName(name string) (Layout, bool) {
-	for _, l := range []Layout{Advanced, Simple} {
+	for _, l := range Layouts {
 		if l.Name == name {
 			return l, true
 		}

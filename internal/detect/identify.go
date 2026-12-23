@@ -30,6 +30,7 @@ type Look struct {
 	Kind   LookKind
 	Source string // the capture it came from
 	Cells  Cells  // only Mean is used
+	u      unit   // Cells as a unit, set by NewLibrary
 }
 
 // Library holds every look and, per slot, which martial arts look alike there.
@@ -46,6 +47,7 @@ type Library struct {
 func NewLibrary(looks []Look) *Library {
 	lib := &Library{looks: map[string]map[string][]Look{}, families: map[string]map[string]map[string]bool{}}
 	for _, lk := range looks {
+		lk.u = toUnit(&lk.Cells)
 		if lib.looks[lk.Art] == nil {
 			lib.looks[lk.Art] = map[string][]Look{}
 			lib.arts = append(lib.arts, lk.Art)
@@ -84,6 +86,20 @@ func (lib *Library) alike(a, b, slot string) bool {
 // Arts lists the martial arts in the library, sorted.
 func (lib *Library) Arts() []string { return lib.arts }
 
+// Has reports whether the library knows the martial art.
+func (lib *Library) Has(art string) bool { return lib.looks[art] != nil }
+
+// LookAlike reports whether two martial arts' icons in a slot look nearly the same, so that icon can't tell them
+// apart.
+func (lib *Library) LookAlike(slot, a, b string) bool { return lib.families[slot][a][b] }
+
+// Compare scores an icon against one martial art's looks in its slot, the way Identify does, but for keeping the
+// weapon in hand: a cooling icon counts while 30% of it is uncovered. ok is false when there is nothing to compare.
+func (lib *Library) Compare(ic *Icon, slot, art string) (score float64, ok bool) {
+	s, w := ic.score(lib.looks[art][slot], maxCoveredKeep)
+	return s, w >= 0.1 && s > -1
+}
+
 // Looks lists every look, sorted by martial art, slot and source.
 func (lib *Library) Looks() []Look {
 	var out []Look
@@ -103,15 +119,34 @@ type Icon struct {
 
 // ReadIcon reads the icon at d.
 func ReadIcon(img *image.RGBA, d Diamond, digits []GlyphTemplate) Icon {
-	ic := Icon{State: ReadState(img, d, digits), live: sampleLive(img, d)}
+	return readIcon(img, d, digits, nil)
+}
+
+// readIcon is ReadIcon reusing old's memory for the 125 placements.
+func readIcon(img *image.RGBA, d Diamond, digits []GlyphTemplate, old *live) Icon {
+	var cells []Cells
+	var units []unit
+	if old != nil {
+		cells, units = old.cells, old.units
+	}
+	ic := Icon{State: ReadState(img, d, digits), live: sampleLive(img, d, cells, units)}
 	ic.live.visible = visible(ic.live.center(), ic.State)
 	return ic
 }
 
+// How much of a cooling icon may be covered for it to be compared. Keeping the weapon in hand only weighs your two
+// weapons against each other, so 30% uncovered is enough. Picking a martial art out of all of them needs half the
+// icon: with synthetic cooldown layers 60% covered, 2 of 24 martial arts missing from the library were taken for
+// another (Riven Twinblades for Nameless Sword), and none at half covered.
+const (
+	maxCoveredKeep     = 0.7
+	maxCoveredIdentify = 0.5
+)
+
 // score compares one icon with every look of one martial art's icon, the way its state allows: ready against lit
 // looks; cooling against lit looks on the uncovered rows; unavailable against inactive looks as they are and lit
 // looks inverted. It returns the best score and how much it weighs (0: nothing to compare).
-func (ic *Icon) score(looks []Look) (float64, float64) {
+func (ic *Icon) score(looks []Look, maxCovered float64) (float64, float64) {
 	best, weight := -1.0, 0.0
 	for i := range looks {
 		lk := &looks[i]
@@ -124,17 +159,17 @@ func (ic *Icon) score(looks []Look) (float64, float64) {
 				if ic.State.Kind == None {
 					w = 0.6
 				}
-				best, weight = max(best, ic.live.best(&lk.Cells, &allCells)), w
+				best, weight = max(best, ic.live.bestUnit(&lk.u)), w
 			}
 		case Cooling:
-			if lk.Kind == Lit {
+			if lk.Kind == Lit && ic.State.Covered <= maxCovered {
 				best, weight = max(best, ic.live.best(&lk.Cells, &ic.live.visible)), usedShare(&ic.live.visible)
 			}
 		case Unavailable:
 			if lk.Kind == Inactive {
-				best, weight = max(best, ic.live.best(&lk.Cells, &allCells)), 0.8
+				best, weight = max(best, ic.live.bestUnit(&lk.u)), 0.8
 			} else {
-				best, weight = max(best, -ic.live.worst(&lk.Cells, &allCells)), max(weight, 0.6)
+				best, weight = max(best, -ic.live.worstUnit(&lk.u)), max(weight, 0.6)
 			}
 		}
 	}
@@ -180,13 +215,18 @@ func (lib *Library) Identify(icons map[string]*Icon, skip func(Look) bool) Resul
 			if ic == nil {
 				continue
 			}
-			var looks []Look
-			for _, lk := range lib.looks[a][slot] {
-				if skip == nil || !skip(lk) {
-					looks = append(looks, lk)
+			looks := lib.looks[a][slot]
+			if skip != nil {
+				// Only the replay check skips looks; copying them is fine there.
+				var kept []Look
+				for _, lk := range looks {
+					if !skip(lk) {
+						kept = append(kept, lk)
+					}
 				}
+				looks = kept
 			}
-			s, w := ic.score(looks)
+			s, w := ic.score(looks, maxCoveredIdentify)
 			if w < 0.1 || s <= -1 {
 				continue
 			}

@@ -33,9 +33,6 @@ const (
 	digitsPath  = "internal/icons/digits.json"
 )
 
-// uidStrip is where the UID line sits, as shares of the client area: bottom left.
-var uidStrip = [4]float64{0, 0.962, 0.145, 0.999}
-
 func main() {
 	if len(os.Args) < 2 {
 		fail(fmt.Errorf("usage: iconlib crop|digits|library [flags]"))
@@ -141,10 +138,7 @@ func runDigits(args []string) error {
 	if err != nil {
 		return err
 	}
-	r := image.Rect(
-		cl.X+int(uidStrip[0]*float64(cl.W)), cl.Y+int(uidStrip[1]*float64(cl.H)),
-		cl.X+int(uidStrip[2]*float64(cl.W)), cl.Y+int(uidStrip[3]*float64(cl.H)),
-	)
+	r := detect.Frame{Img: img, ClientW: cl.W, ClientH: cl.H, X: cl.X, Y: cl.Y}.UIDRect()
 	glyphs, _ := detect.Glyphs(img, r, false)
 	labels := []rune(*text)
 	if len(glyphs) < len(labels) {
