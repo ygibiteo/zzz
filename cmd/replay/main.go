@@ -8,7 +8,9 @@
 // martial art and cooldown numbers. 2: each state capture with its own look removed (a state nobody captured) may
 // come out unknown, never wrong. 3: with a martial art removed (a new one after a patch), its crops must come out
 // unknown. 4: synthetic cooldown layers half and 60% over both icons of every base crop, with and without its own
-// looks, may come out unknown, never wrong. It also fails if internal/icons/library.json no longer matches the crops.
+// looks, may come out unknown, never wrong. 5: scripted sequences of crops through the tracker (start, swaps, the
+// HUD hidden, Guild War) must end as scripted. It also fails if internal/icons/library.json no longer matches the
+// crops.
 package main
 
 import (
@@ -180,6 +182,13 @@ func run(dir string, check bool) error {
 		fmt.Printf("  %.0f%% covered: full library %d right, %d unknown, %d wrong; own looks removed %d right, %d unknown, %d wrong\n",
 			100*share, full[0], full[1], full[2], alone[0], alone[1], alone[2])
 	}
+
+	fmt.Println("5. Sequences of crops through the tracker, 10 frames a second")
+	passed, err := runSequences(dir, lib, digits, caps, failf)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("  %d of %d sequences as expected\n", passed, len(sequences))
 
 	fmt.Printf("%d failures, %v\n", failures, time.Since(start).Round(time.Millisecond))
 	if check && failures > 0 {
