@@ -1,0 +1,122 @@
+[
+  {
+    "id": "everspring-umbrella",
+    "name": "Everspring Umbrella",
+    "category": "Anti-heal"
+  },
+  {
+    "id": "heavenquaker-spear",
+    "name": "Heavenquaker Spear",
+    "category": "Control"
+  },
+  {
+    "id": "heavenwill-gauntlet",
+    "name": "Heavenwill Gauntlet",
+    "category": "Control"
+  },
+  {
+    "id": "infernal-twinblades",
+    "name": "Infernal Twinblades",
+    "category": "Anti-heal"
+  },
+  {
+    "id": "inkwell-fan",
+    "name": "Inkwell Fan",
+    "category": "Control"
+  },
+  {
+    "id": "mortal-rope-dart",
+    "name": "Mortal Rope Dart",
+    "category": "Control"
+  },
+  {
+    "id": "museflow-drum",
+    "name": "Museflow Waist Drum",
+    "category": "Protect"
+  },
+  {
+    "id": "nameless-spear",
+    "name": "Nameless Spear",
+    "category": "Protect"
+  },
+  {
+    "id": "nameless-sword",
+    "name": "Nameless Sword",
+    "category": "Protect"
+  },
+  {
+    "id": "panacea-fan",
+    "name": "Panacea Fan",
+    "category": "Heal"
+  },
+  {
+    "id": "peakwane-spear",
+    "name": "Peakwane Spear",
+    "category": "Damage"
+  },
+  {
+    "id": "phalanxbane-blade",
+    "name": "Phalanxbane Blade",
+    "category": "Damage"
+  },
+  {
+    "id": "riven-twinblades",
+    "name": "Riven Twinblades",
+    "category": "Damage"
+  },
+  {
+    "id": "skygrasp-rope-dart",
+    "name": "Skygrasp Rope Dart",
+    "category": "Control"
+  },
+  {
+    "id": "skystrike-gauntlets",
+    "name": "Skystrike Gauntlets",
+    "category": "Protect"
+  },
+  {
+    "id": "snowparting-blade",
+    "name": "Snowparting Blade",
+    "category": "Protect"
+  },
+  {
+    "id": "soulshade-umbrella",
+    "name": "Soulshade Umbrella",
+    "category": "Move"
+  },
+  {
+    "id": "stormbreaker-spear",
+    "name": "Stormbreaker Spear",
+    "category": "Protect"
+  },
+  {
+    "id": "strategic-sword",
+    "name": "Strategic Sword",
+    "category": "Damage"
+  },
+  {
+    "id": "thundercry-blade",
+    "name": "Thundercry Blade",
+    "category": "Control"
+  },
+  {
+    "id": "trialedge-spear",
+    "name": "Trialedge Spear",
+    "category": "Damage"
+  },
+  {
+    "id": "unfettered-rope-dart",
+    "name": "Unfettered Rope Dart",
+    "category": "Damage"
+  },
+  {
+    "id": "vernal-umbrella",
+    "name": "Vernal Umbrella",
+    "category": "Move"
+  },
+  {
+    "id": "willowbend-fan",
+    "name": "Willowbend Fan",
+    "category": "Control"
+  }
+]

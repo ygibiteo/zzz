@@ -1,0 +1,1301 @@
+[
+  {
+    "name": "art-everspring-umbrella",
+    "source": "art-everspring-umbrella.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "everspring-umbrella"
+    }
+  },
+  {
+    "name": "art-heavenquaker-spear",
+    "source": "art-heavenquaker-spear.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "heavenquaker-spear"
+    }
+  },
+  {
+    "name": "art-heavenwill-gauntlet",
+    "source": "art-heavenwill-gauntlet.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "heavenwill-gauntlet"
+    }
+  },
+  {
+    "name": "art-infernal-twinblades",
+    "source": "art-infernal-twinblades.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "infernal-twinblades"
+    }
+  },
+  {
+    "name": "art-inkwell-fan",
+    "source": "art-inkwell-fan.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "inkwell-fan"
+    }
+  },
+  {
+    "name": "art-mortal-rope-dart",
+    "source": "art-mortal-rope-dart.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "mortal-rope-dart"
+    }
+  },
+  {
+    "name": "art-museflow-drum",
+    "source": "art-museflow-drum.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "museflow-drum"
+    }
+  },
+  {
+    "name": "art-nameless-spear",
+    "source": "art-nameless-spear.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "nameless-spear"
+    }
+  },
+  {
+    "name": "art-nameless-sword",
+    "source": "art-nameless-sword.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "art-panacea-fan",
+    "source": "art-panacea-fan.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "panacea-fan"
+    }
+  },
+  {
+    "name": "art-peakwane-spear",
+    "source": "art-peakwane-spear.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "peakwane-spear"
+    }
+  },
+  {
+    "name": "art-phalanxbane-blade",
+    "source": "art-phalanxbane-blade.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "phalanxbane-blade"
+    }
+  },
+  {
+    "name": "art-riven-twinblades",
+    "source": "art-riven-twinblades.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "riven-twinblades"
+    }
+  },
+  {
+    "name": "art-skygrasp-rope-dart",
+    "source": "art-skygrasp-rope-dart.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "skygrasp-rope-dart"
+    }
+  },
+  {
+    "name": "art-skystrike-gauntlets",
+    "source": "art-skystrike-gauntlets.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "skystrike-gauntlets"
+    }
+  },
+  {
+    "name": "art-snowparting-blade",
+    "source": "art-snowparting-blade.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "snowparting-blade"
+    }
+  },
+  {
+    "name": "art-soulshade-umbrella",
+    "source": "art-soulshade-umbrella.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "soulshade-umbrella"
+    }
+  },
+  {
+    "name": "art-stormbreaker-spear",
+    "source": "art-stormbreaker-spear.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "stormbreaker-spear"
+    }
+  },
+  {
+    "name": "art-strategic-sword",
+    "source": "art-strategic-sword.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "strategic-sword"
+    }
+  },
+  {
+    "name": "art-thundercry-blade",
+    "source": "art-thundercry-blade.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "thundercry-blade"
+    }
+  },
+  {
+    "name": "art-trialedge-spear",
+    "source": "art-trialedge-spear.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "trialedge-spear"
+    }
+  },
+  {
+    "name": "art-unfettered-rope-dart",
+    "source": "art-unfettered-rope-dart.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "unfettered-rope-dart"
+    }
+  },
+  {
+    "name": "art-vernal-umbrella",
+    "source": "art-vernal-umbrella.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "vernal-umbrella"
+    }
+  },
+  {
+    "name": "art-willowbend-fan",
+    "source": "art-willowbend-fan.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "base",
+    "expect": {
+      "art": "willowbend-fan"
+    }
+  },
+  {
+    "name": "art-everspring-umbrella-special-follow-up",
+    "source": "art-everspring-umbrella-special-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "everspring-umbrella"
+    }
+  },
+  {
+    "name": "art-heavenwill-gauntlet-martial-follow-up",
+    "source": "art-heavenwill-gauntlet-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "heavenwill-gauntlet"
+    }
+  },
+  {
+    "name": "art-inkwell-fan-special-other-state",
+    "source": "art-inkwell-fan-special-other-state.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "inkwell-fan"
+    }
+  },
+  {
+    "name": "art-mortal-rope-dart-martial-follow-up",
+    "source": "art-mortal-rope-dart-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "mortal-rope-dart"
+    }
+  },
+  {
+    "name": "art-museflow-drum-martial-follow-up",
+    "source": "art-museflow-drum-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "museflow-drum"
+    }
+  },
+  {
+    "name": "art-nameless-sword-follow-up-martial",
+    "source": "art-nameless-sword-follow-up-martial.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "art-nameless-sword-follow-up-special",
+    "source": "art-nameless-sword-follow-up-special.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "art-nameless-sword-martial-other-state",
+    "source": "art-nameless-sword-martial-other-state.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "art-panacea-fan-martial-follow-up",
+    "source": "art-panacea-fan-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "panacea-fan"
+    }
+  },
+  {
+    "name": "art-panacea-fan-special-inactive",
+    "source": "art-panacea-fan-special-inactive.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "panacea-fan",
+      "qNumber": "13"
+    }
+  },
+  {
+    "name": "art-peakwane-spear-martial-follow-up",
+    "source": "art-peakwane-spear-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "peakwane-spear"
+    }
+  },
+  {
+    "name": "art-phalanxbane-blade-martial-follow-up",
+    "source": "art-phalanxbane-blade-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "phalanxbane-blade"
+    }
+  },
+  {
+    "name": "art-riven-twinblades-martial-other-state",
+    "source": "art-riven-twinblades-martial-other-state.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "riven-twinblades"
+    }
+  },
+  {
+    "name": "art-skystrike-gauntlets-martial-follow-up",
+    "source": "art-skystrike-gauntlets-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "skystrike-gauntlets"
+    }
+  },
+  {
+    "name": "art-skystrike-gauntlets-special-active",
+    "source": "art-skystrike-gauntlets-special-active.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "skystrike-gauntlets"
+    }
+  },
+  {
+    "name": "art-snowparting-blade-martial-follow-up",
+    "source": "art-snowparting-blade-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "snowparting-blade"
+    }
+  },
+  {
+    "name": "art-soulshade-umbrella-special-inactive",
+    "source": "art-soulshade-umbrella-special-inactive.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "soulshade-umbrella",
+      "qNumber": "14"
+    }
+  },
+  {
+    "name": "art-stormbreaker-spear-special-inactive",
+    "source": "art-stormbreaker-spear-special-inactive.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "stormbreaker-spear"
+    }
+  },
+  {
+    "name": "art-strategic-sword-martial-other-state",
+    "source": "art-strategic-sword-martial-other-state.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "strategic-sword"
+    }
+  },
+  {
+    "name": "art-strategic-sword-special-other-state",
+    "source": "art-strategic-sword-special-other-state.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "strategic-sword"
+    }
+  },
+  {
+    "name": "art-thundercry-blade-martial-follow-up",
+    "source": "art-thundercry-blade-martial-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "q",
+    "expect": {
+      "art": "thundercry-blade"
+    }
+  },
+  {
+    "name": "art-thundercry-blade-special-inactive",
+    "source": "art-thundercry-blade-special-inactive.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "thundercry-blade"
+    }
+  },
+  {
+    "name": "art-unfettered-rope-dart-special-follow-up",
+    "source": "art-unfettered-rope-dart-special-follow-up.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "unfettered-rope-dart",
+      "qNumber": "7"
+    }
+  },
+  {
+    "name": "art-vernal-umbrella-special-active",
+    "source": "art-vernal-umbrella-special-active.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": ""
+    }
+  },
+  {
+    "name": "art-vernal-umbrella-special-inactive",
+    "source": "art-vernal-umbrella-special-inactive.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "look": "special",
+    "expect": {
+      "art": "vernal-umbrella"
+    }
+  },
+  {
+    "name": "guild-war",
+    "source": "Base.png",
+    "client": {
+      "x": 0,
+      "y": -2,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "res-4k",
+    "source": "res-4k.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "res-1440p",
+    "source": "res-1440p.png",
+    "client": {
+      "x": 2,
+      "y": 45,
+      "w": 2560,
+      "h": 1440
+    },
+    "crop": {
+      "x": 1894,
+      "y": 1181,
+      "w": 358,
+      "h": 209
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "res-1080p-hud-hidden",
+    "source": "res-1080p.png",
+    "client": {
+      "x": 2,
+      "y": 44,
+      "w": 1920,
+      "h": 1080
+    },
+    "crop": {
+      "x": 1421,
+      "y": 886,
+      "w": 269,
+      "h": 157
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": ""
+    }
+  },
+  {
+    "name": "display-simple",
+    "source": "display-simple.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1598,
+      "w": 538,
+      "h": 486
+    },
+    "layout": "simple",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "ma-followup",
+    "source": "ma-followup.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword"
+    }
+  },
+  {
+    "name": "ma-q-cooling",
+    "source": "ma-q-cooling.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "qNumber": "7"
+    }
+  },
+  {
+    "name": "ma-no-endurance",
+    "source": "ma-no-endurance.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "qNumber": "9"
+    }
+  },
+  {
+    "name": "ma-both-cooling",
+    "source": "ma-both-cooling.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "snowparting-blade",
+      "qNumber": "4",
+      "specialNumber": "9"
+    }
+  },
+  {
+    "name": "ma-two-digit-cooldown",
+    "source": "ma-two-digit-cooldown.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "",
+      "qNumber": "13",
+      "specialNumber": "7"
+    }
+  },
+  {
+    "name": "tt-normal",
+    "source": "Normal.png",
+    "client": {
+      "x": 2,
+      "y": 45,
+      "w": 2560,
+      "h": 1440
+    },
+    "crop": {
+      "x": 1894,
+      "y": 1181,
+      "w": 358,
+      "h": 209
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "trialedge-spear"
+    }
+  },
+  {
+    "name": "tt-varied1",
+    "source": "Varied1.png",
+    "client": {
+      "x": 2,
+      "y": 45,
+      "w": 2560,
+      "h": 1440
+    },
+    "crop": {
+      "x": 1894,
+      "y": 1181,
+      "w": 358,
+      "h": 209
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "peakwane-spear"
+    }
+  },
+  {
+    "name": "tt-varied3",
+    "source": "Varied 3.png",
+    "client": {
+      "x": 2,
+      "y": 45,
+      "w": 2560,
+      "h": 1440
+    },
+    "crop": {
+      "x": 1894,
+      "y": 1181,
+      "w": 358,
+      "h": 209
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "peakwane-spear",
+      "specialNumber": "5"
+    }
+  }
+]
