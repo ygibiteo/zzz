@@ -127,11 +127,13 @@ type Left struct {
 }
 
 type MemberView struct {
-	ID         string       `json:"id"` // random, assigned by the server for its run; nothing derived from the UID
-	Name       string       `json:"name"`
-	Squad      int          `json:"squad,omitempty"`
-	Online     bool         `json:"online"`
-	SeenAt     int64        `json:"seenAt"` // the last message; watchers show "stale" after 15 s
+	ID     string `json:"id"` // random, assigned by the server for its run; nothing derived from the UID
+	Name   string `json:"name"`
+	Squad  int    `json:"squad,omitempty"`
+	Online bool   `json:"online"`
+	// Online turns false when the connection closes or stays silent for 20 s; the server decides it, because it
+	// forwards changes, not heartbeats. SeenAt is the last message: "offline since" when Online is false.
+	SeenAt     int64        `json:"seenAt"`
 	Active     string       `json:"active,omitempty"`
 	HUDHidden  bool         `json:"hudHidden"`
 	InGuildWar bool         `json:"inGuildWar"`
