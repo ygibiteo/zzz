@@ -1,0 +1,129 @@
+//go:build windows
+
+package main
+
+import (
+	"context"
+	"image"
+	"time"
+
+	"github.com/ygibiteo/zzz/internal/detect"
+	"github.com/ygibiteo/zzz/internal/engine"
+	"github.com/ygibiteo/zzz/internal/overlay"
+	"github.com/ygibiteo/zzz/internal/settings"
+	"github.com/ygibiteo/zzz/internal/win"
+)
+
+// renderEvery: overlays redraw 4 times a second, enough for countdowns in whole seconds.
+const renderEvery = 250 * time.Millisecond
+
+// render is the overlay worker: it draws the chip, the commander view and the debug boxes and hands them to the UI
+// thread. Overlays follow the game window and hide while it is gone or minimized.
+func (a *app) render(ctx context.Context) {
+	tick := time.NewTicker(renderEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		now := time.Now()
+		s := a.settings()
+		out, rd := a.output()
+		a.mu.Lock()
+		game, gameOK, commanderOn, view, moving, region := a.game, a.gameOK, a.commanderOn, a.view, a.moving, a.region
+		a.mu.Unlock()
+		if !gameOK || game.Minimized || game.ClientH == 0 {
+			a.chip.Hide()
+			a.commander.Hide()
+			a.debugBox.Hide()
+			continue
+		}
+		scale := overlay.Scale(game.ClientH, s.Size)
+		opacity := float64(s.Opacity) / 100
+		at := func(p settings.Point) (int, int) {
+			return game.ClientX + int(p.X*float64(game.ClientW)), game.ClientY + int(p.Y*float64(game.ClientH))
+		}
+		st := a.link.Status()
+
+		if s.ShowChip || moving {
+			in := overlay.ChipInput{Online: st.Online, Link: st.Text, Active: out.View.Active, Notes: a.notes(now)}
+			for i, w := range out.View.Weapons {
+				in.Weapons[i] = overlay.ChipArm{Art: w.Art, Status: overlay.WeaponStatus(w.Status, w.ReadyAt.Sub(now), w.Estimated)}
+			}
+			x, y := at(s.Chip)
+			a.chip.Show(swapped(overlay.Chip(in, a.arts, scale, opacity)), x, y)
+		} else {
+			a.chip.Hide()
+		}
+
+		if commanderOn || moving {
+			r := a.link.Roster()
+			x, y := at(s.Commander)
+			in := overlay.CommanderInput{Members: r.Members, Casts: r.Casts, Offset: r.Offset, Now: now, View: view,
+				Online: st.Online, Link: st.Text, Received: r.Received,
+				Hint: s.HotkeyCommander + " hide · " + s.HotkeyNextView + " view",
+				MaxH: game.ClientY + game.ClientH*95/100 - y}
+			a.commander.Show(swapped(overlay.Commander(in, a.arts, scale, opacity)), x, y)
+		} else {
+			a.commander.Hide()
+		}
+
+		if s.DebugBoxes && region != (engine.Region{}) {
+			x0, y0, x1, y1 := engine.CropRect(region, game.ClientW, game.ClientH)
+			var lines []string
+			for _, w := range out.View.Weapons {
+				line := w.Slot + " " + w.Art + " " + overlay.WeaponStatus(w.Status, w.ReadyAt.Sub(now), w.Estimated)
+				if w.Slot == out.View.Active {
+					line += " (in hand)"
+				}
+				lines = append(lines, line)
+			}
+			l := layoutOf(out.Layout)
+			in := overlay.DebugInput{Layout: l, ClientW: game.ClientW, ClientH: game.ClientH,
+				Region: image.Rect(x0, y0, x1, y1), Lines: lines}
+			if rd.Q != nil {
+				in.Reading = &rd
+			}
+			a.debugBox.Show(swapped(overlay.Debug(in, scale)), game.ClientX+x0, game.ClientY+y0)
+		} else {
+			a.debugBox.Hide()
+		}
+	}
+}
+
+func layoutOf(name string) detect.Layout {
+	if l, ok := detect.LayoutByName(name); ok {
+		return l
+	}
+	return detect.Advanced
+}
+
+// swapped turns an overlay drawing into the BGRA a layered window takes.
+func swapped(img *image.RGBA) *image.RGBA {
+	overlay.Swap(img)
+	return img
+}
+
+// onMoved saves an overlay's new place after the member dragged it, as shares of the client area.
+func (a *app) onMoved(o *win.Overlay, x, y int) {
+	a.mu.Lock()
+	game, ok := a.game, a.gameOK
+	a.mu.Unlock()
+	if !ok || game.ClientW == 0 || game.ClientH == 0 {
+		return
+	}
+	p := settings.Point{X: float64(x-game.ClientX) / float64(game.ClientW), Y: float64(y-game.ClientY) / float64(game.ClientH)}
+	s := a.settings()
+	switch o {
+	case a.chip:
+		s.Chip = p
+	case a.commander:
+		s.Commander = p
+	default:
+		return
+	}
+	// The UI thread called this; saving touches the disk and the link, so it happens elsewhere.
+	go a.save(s.Normalize())
+}

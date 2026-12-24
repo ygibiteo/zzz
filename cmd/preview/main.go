@@ -1,6 +1,6 @@
 // Command preview draws zzz's overlays from sample data into PNGs, so they can be checked on any OS.
 //
-//	go run ./cmd/preview [-out dir] [-height 1440]
+//	go run ./cmd/preview [-out dir] [-height 1440] [-icon winres/icon.png]
 package main
 
 import (
@@ -21,7 +21,12 @@ import (
 func main() {
 	out := flag.String("out", os.TempDir(), "where to write the PNGs")
 	height := flag.Int("height", 1440, "the game's client height in pixels")
+	icon := flag.String("icon", "", "also write the app icon here at 256 and 16 px (winres/icon.png, winres/icon16.png)")
 	flag.Parse()
+	if *icon != "" {
+		write(filepath.Dir(*icon), filepath.Base(*icon), overlay.Icon(256))
+		write(filepath.Dir(*icon), "icon16.png", overlay.Icon(16))
+	}
 	list, err := icons.MartialArts()
 	if err != nil {
 		fail(err)
