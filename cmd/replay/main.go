@@ -220,7 +220,12 @@ func run(dir string, check bool) error {
 	// Test 5: the tracker's rules over time (frames to count, swaps, the HUD hidden, Guild War), which single crops
 	// can't show. See sequences.
 	fmt.Println("5. Sequences of crops through the tracker, 10 frames a second")
-	passed, err := runSequences(dir, lib, digits, caps, failf)
+	// The built-in looks, as the app has them (byte-quantized), for sequences that leave some out.
+	builtIn, err := icons.DecodeLibrary(icons.LibraryJSON())
+	if err != nil {
+		return err
+	}
+	passed, err := runSequences(dir, lib, builtIn, digits, caps, failf)
 	if err != nil {
 		return err
 	}

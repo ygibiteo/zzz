@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -149,7 +150,7 @@ func start(dir string) (*app, error) {
 	go a.supervise("overlays", a.render)
 	go a.supervise("hotkeys", a.handleKeys)
 	if a.set.ServerAddress == "" || a.set.Name == "" {
-		win.Open(a.page.URL)
+		a.openPage()
 	}
 	return a, nil
 }
@@ -197,10 +198,30 @@ func (a *app) shutdown() {
 		log.Printf("saving settings: %v", err)
 	}
 	a.page.Close()
+	// The shortcut holds this run's token, which is useless once the page is closed.
+	os.Remove(a.shortcutPath())
 	log.Print("zzz stopped")
 }
 
 func (a *app) settingsPath() string { return filepath.Join(a.dir, "settings.json") }
+
+// shortcutPath is the Internet Shortcut openPage writes.
+func (a *app) shortcutPath() string { return filepath.Join(a.dir, "settings.url") }
+
+// openPage opens the settings page in the member's default browser. Explorer doesn't take the page's address as a
+// link (it has the token in its query, and Explorer opens its default folder instead), so zzz writes an Internet
+// Shortcut to it and has Explorer open that: a .url file always opens in the default browser, with the member's own
+// rights rather than zzz's elevated ones. The file sits in zzz's folder in the member's own profile.
+func (a *app) openPage() {
+	shortcut := "[InternetShortcut]\r\nURL=" + a.page.URL + "\r\n"
+	if err := os.WriteFile(a.shortcutPath(), []byte(shortcut), 0o600); err != nil {
+		log.Printf("opening the settings page: %v", err)
+		return
+	}
+	if err := win.Open(a.shortcutPath()); err != nil {
+		log.Printf("opening the settings page: %v", err)
+	}
+}
 
 // decrypt turns the stored password (base64 of a DPAPI blob, which only this Windows account can open) back into
 // text, or "" when there is none or it can't be opened.
@@ -413,7 +434,7 @@ func (a *app) trayReady() {
 				setChecked(dbg, a.settings().DebugBoxes)
 				setChecked(rec, a.settings().Recorder)
 			case <-open.ClickedCh:
-				win.Open(a.page.URL)
+				a.openPage()
 			case <-cmd.ClickedCh:
 				a.action(actCommander)
 			case <-dbg.ClickedCh:

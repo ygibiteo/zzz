@@ -52,8 +52,9 @@ func Message(text string) {
 	procMessageBoxW.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), mbIconInformation)
 }
 
-// Open opens a URL or a folder through Explorer. zzz runs as administrator; Explorer hands the URL to the browser
-// in the member's own (not elevated) session.
+// Open opens a folder or a file through Explorer, with the member's own (not elevated) rights although zzz runs as
+// administrator. Not a URL with a query string: Explorer opens its default folder for that (the app opens the
+// settings page through an Internet Shortcut file instead).
 func Open(target string) error {
 	return exec.Command("explorer.exe", target).Start()
 }

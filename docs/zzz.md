@@ -253,7 +253,9 @@ news to the server: timers moving on their own aren't, a timer corrected by 1 s 
 
 Frames go to one reader per layout. While the layout is unknown, each is tried for 2 s in turn (Advanced first); the
 first one whose frame counts is kept. With no counted frame for 30 s the layouts are tried again (the member changed
-display mode). The engine also reads the UID (§4.8) and says which regions to capture next.
+display mode, or a long ride, carry, map or menu), the known one first. A try's 2 s only run while frames come in:
+after a pause (a minimized game, a still screen) the layout being tried gets its whole turn again. The engine also
+reads the UID (§4.8) and says which regions to capture next.
 
 ## 7. Scenarios
 
@@ -336,9 +338,11 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
   other. A change applies at once: hotkeys rebind, and the link reconnects at once (backoff reset) only when the
   address, password, name, squad or UID changed.
 - **Tray:** "zzz <version>" with the connection in its tooltip, Settings, Commander view, Debug boxes, Recorder,
-  Quit. The settings page and folders open through `explorer.exe`, so the browser runs with the member's normal
-  rights, not zzz's elevated ones. Quit saves the settings, closes the connection properly (watchers see the member
-  offline at once, not after 20 s of silence) and stops the settings page.
+  Quit. Folders open through `explorer.exe`, so they run with the member's normal rights, not zzz's elevated ones.
+  The settings page does too, through an Internet Shortcut: Explorer doesn't take the page's address (its token in
+  the query) as a link and opens its default folder instead, so zzz writes `settings.url` in its folder and Explorer
+  opens that in the default browser; it is removed on Quit. Quit saves the settings, closes the connection properly
+  (watchers see the member offline at once, not after 20 s of silence) and stops the settings page.
 - **Files** in `%AppData%\zzz`: `settings.json`, `logs\zzz.log` (1 MB, 2 kept; repeated errors once a minute with a
   count), `snapshots\` (a PNG and its JSON per snapshot, never trimmed), `recordings\` (twice a second while on,
   newest 500 MB), `unknown-icons\` (once a minute per slot, newest 400 files).
@@ -397,7 +401,8 @@ YaHei, about 20 MB, is read from disk as characters need it rather than kept in 
   then at most one of game not running, HUD not found (60 s in front of the game), switch to Advanced, not in Guild
   War (the first that applies), and moving overlays. The chip is hidden while the game isn't found, so "game not
   running" shows only on the settings page.
-- **Commander view** (`F10`, `Shift+F10` cycles): a header with who's online and the ready count per category
+- **Commander view** (`F10`, `Shift+F10` cycles): a header with who's online, the view's name (so a press of
+  `Shift+F10` always shows, even while every view is waiting for the roster) and the ready count per category
   (Protect, Heal, Anti-heal, Control, Damage, Move); **By skill** groups martial arts by category, owners ready first;
   **By member** lists squads then names with both weapons; **Recent casts** the last 6 with seconds ago. A box is
   green when ready, solid on the weapon in hand and dashed off-hand (swap first); `~12s` is an estimate; members
@@ -452,8 +457,12 @@ request, and the password never leaves zzz (the page only learns whether one is 
   through the engine end as scripted: start, a weapon never seen, swaps both ways, HUD hidden and back, Guild War, a
   covered Q next to a confirming Special, a loadout change after a menu, a swap to a weapon the loadout changed, a
   guild skill cast with its timer from the number, a cut and tenths, silenced (the weapon stays, a ready guild skill
-  is blocked), silenced during a cooldown (the timer keeps running), and mounted (frames don't count). Also fails
-  when `library.json` is stale.
+  is blocked), silenced during a cooldown (the timer keeps running), mounted (frames don't count), fast swapping
+  back and forth (never flips), death mid-match (hidden, estimated, read again), Guild War ending 3 minutes after
+  its face (a longer gap without the HUD doesn't end it) and the next match, two umbrellas (told apart by Q, nothing
+  changes while Vernal's Q is gone), last session's slots, real frames with the HUD hidden, a display mode change
+  (relearned), and a follow-up nobody captured next to a confirming icon (counted and reported). Also fails when
+  `library.json` is stale.
 - `go run ./cmd/replay -time testdata`: the per-frame costs of §4.9.
 - `go run ./cmd/iconlib crop -src <folders>` cuts crops from the maintainer's full screenshots; `digits` builds the
   font from a UID line passed on the command line; `library` rebuilds `library.json`.

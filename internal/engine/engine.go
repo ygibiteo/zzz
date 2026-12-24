@@ -58,6 +58,7 @@ type Engine struct {
 	layout  int              // index in detect.Layouts; -1 while unknown
 	trying  int              // while unknown: the layout being tried, since tried
 	tried   time.Time
+	read    time.Time // the last frame read, so a try's time only runs while frames come in
 	tracker *track.Tracker
 
 	lastCounted time.Time
@@ -128,6 +129,12 @@ func (e *Engine) current(now time.Time) int {
 	if e.layout >= 0 {
 		return e.layout
 	}
+	// No frames for a while (a minimized game, a still screen, the start): the layout being tried gets its whole
+	// turn again, so after a long pause the known layout is read first rather than its turn having run out unused.
+	if now.Sub(e.read) > tryLayoutFor {
+		e.tried = now
+	}
+	e.read = now
 	if now.Sub(e.tried) >= tryLayoutFor {
 		// The next layout's reader may hold readings from its last turn, seconds ago: read every icon afresh.
 		e.trying, e.tried = (e.trying+1)%len(e.readers), now

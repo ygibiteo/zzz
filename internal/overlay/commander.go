@@ -19,6 +19,9 @@ const (
 	Views              // how many modes there are: the next-view hotkey cycles through them
 )
 
+// viewNames are the modes' names in the header, by mode.
+var viewNames = [Views]string{"By skill", "By member", "Recent casts"}
+
 // Categories in the order commanders ask about them: "who has a shield up?" first. They are the categories used in
 // martial-arts.json; a martial art with any other category is left out of the By skill view.
 var Categories = []string{"Protect", "Heal", "Anti-heal", "Control", "Damage", "Move"}
@@ -97,10 +100,18 @@ func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA
 			online++
 		}
 	}
-	c.text(pad, y, fmt.Sprintf("%d of %d online", online, len(in.Members)), textColor, true)
+	x := pad + c.text(pad, y, fmt.Sprintf("%d of %d online", online, len(in.Members)), textColor, true)
 	// The hotkey hint is right-aligned and gets at most half the width, so it never runs into the online count.
 	hint := c.fit(in.Hint, width/2, false)
-	c.text(width-pad-c.measure(hint, false), y, hint, faintText, false)
+	hintW := c.measure(hint, false)
+	c.text(width-pad-hintW, y, hint, faintText, false)
+	// The mode's name, in what's left between the two: the next-view hotkey shows even before the roster arrives,
+	// when every mode just says it is waiting. Any other View draws By skill (see below).
+	name := viewNames[BySkill]
+	if in.View > BySkill && in.View < Views {
+		name = viewNames[in.View]
+	}
+	c.text(x, y, c.fit(" · "+name, width-pad-hintW-c.px(8)-x, false), dimText, false)
 	y += lh
 	if !in.Online {
 		c.text(pad, y, c.fit("disconnected: "+in.Link, width-2*pad, false), warnColor, false)
@@ -109,7 +120,7 @@ func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA
 
 	// Ready count per category. Faded members don't count: their readings are estimates.
 	all := entries(in)
-	x := pad
+	x = pad
 	for _, cat := range Categories {
 		ready := 0
 		for _, e := range all {
