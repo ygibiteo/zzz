@@ -162,6 +162,13 @@ func (l *Link) Run(ctx context.Context) {
 			l.waitChange(ctx, gen, 0)
 			continue
 		}
+		// An address that can't be a server's comes only from a hand-edited settings.json (the page refuses it).
+		// Retrying can't fix it, so it waits for new settings like a refusal, with the error shown.
+		if _, err := Address(cfg.URL); err != nil {
+			l.setStatus(false, err.Error(), true)
+			l.waitChange(ctx, gen, 0)
+			continue
+		}
 		connected, err := l.session(ctx, cfg, gen)
 		if ctx.Err() != nil {
 			return
@@ -264,9 +271,9 @@ func backoff(attempt int) time.Duration {
 
 // session is one connection. connected says whether the server welcomed it.
 func (l *Link) session(ctx context.Context, cfg Config, gen int) (bool, error) {
+	// Run has checked the address already.
 	addr, err := Address(cfg.URL)
 	if err != nil {
-		l.setStatus(false, err.Error(), true)
 		return false, err
 	}
 	l.setStatus(false, "connecting", false)

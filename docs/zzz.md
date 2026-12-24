@@ -202,7 +202,8 @@ One goroutine owns the tracker. Each frame's reading is turned into evidence per
    countdowns show that weapon: a number fits when it is within 1.25 s of the countdown (the HUD shows whole seconds,
    about end − now + 0.5; readings can be 0.5 s old) and the layer's edge within 0.15 of 1.25·left/total − 0.125. A
    number that fits neither weapon (a misread, a cooldown cut short or never seen) makes the frame wait. A sudden change
-   alone is never taken as a swap: a misread looks the same.
+   alone is never taken as a swap: a misread looks the same. A countdown is kept 2 s past its end, so the last "1"
+   and a late frame still fit it.
 3. **Waiting.** Q and Special visible but unable to tell (covered, numbers unfit), or a new martial art being
    confirmed: no reading changes, and the HUD still counts as up (no dimming).
 4. **New or changed martial art.** When no icon confirms a weapon, the full rule runs over all martial arts at most
@@ -220,7 +221,8 @@ One goroutine owns the tracker. Each frame's reading is turned into evidence per
 7. **HUD hidden** after 2 s without a counted or waiting frame (the commander view dims the member; timers keep
    counting). **HUD not found** after 60 s without a counted frame. After a gap, guild skills are estimates until read.
 8. **Guild War** starts when the guild skill's own face is seen on 2 counted frames in a row and ends after 3 minutes
-   without it while frames count (death or the map don't end it). Outside it, no guild skill state is sent.
+   without it while frames count (death or the map don't end it). Outside it, no guild skill state is sent. When it
+   ends, both guild skills go back to unknown, so a second match in the same session starts them unread.
 
 What is sent (`View.State`): the weapon in hand, HUD hidden, in Guild War, and per weapon its martial art, status
 (ready, cooling, unavailable = blocked, unknown), time left (cooling, up to 180 s), whether it is an estimate
@@ -264,6 +266,8 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
 | UAC prompt, display mode change | The capture library rebuilds its stream; frames older than 2 s don't count meanwhile. |
 | A crash in a worker | It restarts after 1 s (doubling to 30 s); the chip says "detection restarting". |
 | Network drop, server restart | See §9: the link reconnects; timers keep counting on the server. |
+| The member quits zzz | The connection closes properly: watchers see the member offline at once. |
+| A second Guild War in one session | Guild War ended after 3 minutes without the guild skill's face, so both guild skills start the next one unknown until read. |
 | Exclusive fullscreen | Overlays can't show over it: play borderless or windowed. |
 | HDR | Untested; the shares have margins. Turn HDR off for Guild War if readings look off. |
 
@@ -290,7 +294,9 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
   exclusion keeps them out of screenshots, OBS and streams. They redraw 4 times a second, show only while the game
   is in front (move mode excepted), and hide while it is minimized or closed. Positions are shares
   of the client area (they follow the window); move mode (`Ctrl+F10`) makes them draggable, keeps a dragged one
-  where the mouse puts it, and saves where it's dropped. The chip's default (x 0.745, y 0.70) clears the skill
+  where the mouse puts it, and saves where it's dropped. Move mode shows both overlays, even with "Show my chip" off
+  or the commander view closed, and turns the roster on so the commander view has members to drag; when it ends,
+  the commander view goes back to open or closed as it was. The chip's default (x 0.745, y 0.70) clears the skill
   cluster in both display modes.
 - **Hotkeys.** Raw Input (`RIDEV_INPUTSINK`) on a hidden window, matched with exact modifiers
   (`internal/hotkey`); `RegisterHotKey` doesn't fire while the game is in front. The keys also reach the game.
@@ -307,10 +313,11 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
   address, password, name, squad or UID changed.
 - **Tray:** "zzz <version>" with the connection in its tooltip, Settings, Commander view, Debug boxes, Recorder,
   Quit. The settings page and folders open through `explorer.exe`, so the browser runs with the member's normal
-  rights, not zzz's elevated ones.
+  rights, not zzz's elevated ones. Quit saves the settings, closes the connection properly (watchers see the member
+  offline at once, not after 20 s of silence) and stops the settings page.
 - **Files** in `%AppData%\zzz`: `settings.json`, `logs\zzz.log` (1 MB, 2 kept; repeated errors once a minute with a
-  count), `snapshots\`, `recordings\` (twice a second while on, newest 500 MB), `unknown-icons\` (once a minute per
-  slot, newest 400 files).
+  count), `snapshots\` (a PNG and its JSON per snapshot, never trimmed), `recordings\` (twice a second while on,
+  newest 500 MB), `unknown-icons\` (once a minute per slot, newest 400 files).
 
 ## 9. The connection (`internal/link`)
 
@@ -329,6 +336,11 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
   and finds a dead connection (a sleeping PC, dropped Wi-Fi) that TCP would take minutes to notice. `watch` follows
   the commander view.
 - **Reconnects** after 1, 2, 4 s, then every 5 s ±20%, forever; a session that worked restarts the count.
+- **Status** (on the chip, the tray and the settings page): "connecting"; "online"; "can't reach the server,
+  retrying" (no welcome yet); "offline, retrying" (a connection that worked dropped); "the server is full,
+  retrying"; "the server is restarting"; the server's reason when it refuses (below); or what is still missing
+  (above). An address that can't be a server's, which only a hand-edited `settings.json` can hold (the page refuses
+  it), shows its error and waits for new settings, like a refusal.
 
 | Close | zzz |
 |---|---|
@@ -357,8 +369,10 @@ font that has it, with the built-in Go font last (`overlay.UseFonts`, `fonts.go`
 YaHei, about 20 MB, is read from disk as characters need it rather than kept in memory.
 
 - **Self chip:** `zzz · <connection>`, then the weapon in hand first and the other (`~` marks an estimate), then
-  notes: a snapshot saved, detection restarting, not administrator, game not running, HUD not found (60 s in front of
-  the game), switch to Advanced, not in Guild War, moving overlays.
+  notes: a snapshot saved (or failed, for 4 s), detection restarting (10 s after a worker crash), not administrator,
+  then at most one of game not running, HUD not found (60 s in front of the game), switch to Advanced, not in Guild
+  War (the first that applies), and moving overlays. The chip is hidden while the game isn't found, so "game not
+  running" shows only on the settings page.
 - **Commander view** (`F10`, `Shift+F10` cycles): a header with who's online and the ready count per category
   (Protect, Heal, Anti-heal, Control, Damage, Move); **By skill** groups martial arts by category, owners ready first;
   **By member** lists squads then names with both weapons; **Recent casts** the last 6 with seconds ago. A box is
@@ -381,7 +395,7 @@ YaHei, about 20 MB, is read from disk as characters need it rather than kept in 
 |---|---|---|
 | Server address | empty (the page opens on first run) | see §9 |
 | Password | none | encrypted with DPAPI; can't be decrypted on another account (type it again); an empty field keeps it, "Remove it" removes it |
-| Name | empty, required | 1–24 characters |
+| Name | empty, required | 1–24 characters, no control characters (the server refuses the same) |
 | Squad | none | 1–8 |
 | UID | read from the screen | 8–12 digits, only if reading fails |
 | Show my chip | on | |
@@ -400,7 +414,10 @@ or "read from the screen", and the chip's notes. Buttons: Snapshot, Open folder,
 
 A missing or broken `settings.json` gives the defaults (a broken one is kept as `settings.json.broken`); a field out
 of range takes its default. The page runs on `127.0.0.1` on a random port: the `Host` must be that address (no DNS
-rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites can't add it or read answers).
+rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites can't add it or read answers),
+compared in constant time. The page runs only its own inline script and style and may fetch only from zzz (a
+Content-Security-Policy), the browser is told to keep no copy of it or its answers, zzz reads at most 64 KB of a save
+request, and the password never leaves zzz (the page only learns whether one is stored).
 
 ## 13. Tools and checks
 
