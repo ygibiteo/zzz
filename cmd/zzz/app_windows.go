@@ -110,6 +110,14 @@ func start(dir string) (*app, error) {
 	for _, m := range list {
 		a.arts[m.ID] = overlay.ArtInfo{Name: m.Name, Category: m.Category}
 	}
+	// Names are drawn with Segoe UI, which covers Vietnamese, then Microsoft YaHei for Chinese; the built-in Go font
+	// covers neither.
+	fonts := win.FontsDir()
+	if n := overlay.UseFonts(
+		[]string{filepath.Join(fonts, "segoeui.ttf"), filepath.Join(fonts, "msyh.ttc")},
+		[]string{filepath.Join(fonts, "segoeuib.ttf"), filepath.Join(fonts, "msyhbd.ttc")}); n < 4 {
+		log.Printf("overlay fonts: %d of 4 found in %s; some characters in names may not show", n, fonts)
+	}
 	if !a.admin {
 		log.Print("not running as administrator: hotkeys won't reach zzz while the game is in front")
 	}

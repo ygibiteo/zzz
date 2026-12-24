@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ygibiteo/zzz/internal/detect"
@@ -22,7 +23,14 @@ func main() {
 	out := flag.String("out", os.TempDir(), "where to write the PNGs")
 	height := flag.Int("height", 1440, "the game's client height in pixels")
 	icon := flag.String("icon", "", "also write the app icon here at 256 and 16 px (winres/icon.png, winres/icon16.png)")
+	fonts := flag.String("fonts", "", "font files to draw with before the built-in Go font, comma-separated (zzz uses "+
+		`C:\Windows\Fonts\segoeui.ttf,C:\Windows\Fonts\msyh.ttc)`)
+	boldFonts := flag.String("bold-fonts", "", `the bold ones (zzz: segoeuib.ttf,msyhbd.ttc)`)
 	flag.Parse()
+	// Without them, the sample's Vietnamese and Chinese names show missing glyphs, as the Go font has neither.
+	if *fonts != "" || *boldFonts != "" {
+		overlay.UseFonts(paths(*fonts), paths(*boldFonts))
+	}
 	if *icon != "" {
 		write(filepath.Dir(*icon), filepath.Base(*icon), overlay.Icon(256))
 		write(filepath.Dir(*icon), "icon16.png", overlay.Icon(16))
@@ -88,9 +96,9 @@ func sample(now time.Time) []protocol.MemberView {
 		{"SSR", 3, "A", "trialedge-spear", "peakwane-spear", 0, 26, false, false, false},
 		{"Initiate", 3, "B", "nameless-sword", "nameless-spear", 3, 0, false, false, false},
 		{"Gerniii", 3, "A", "skystrike-gauntlets", "riven-twinblades", 0, 0, false, false, false},
-		{"LacVuHoa", 4, "A", "panacea-fan", "museflow-drum", 38, 0, false, true, false},
+		{"Lạc Vũ Hoa", 4, "A", "panacea-fan", "museflow-drum", 38, 0, false, true, false},
 		{"Hihihehe", 4, "B", "everspring-umbrella", "willowbend-fan", 14, 6, false, false, false},
-		{"PhongLi", 4, "A", "phalanxbane-blade", "skygrasp-rope-dart", 0, 0, true, false, false},
+		{"风离", 4, "A", "phalanxbane-blade", "skygrasp-rope-dart", 0, 0, true, false, false},
 		{"Newbie", 5, "A", "heavenwill-gauntlet", "", 0, 0, false, false, true},
 	}
 	var out []protocol.MemberView
@@ -133,6 +141,17 @@ func write(dir, name string, img image.Image) {
 		fail(err)
 	}
 	fmt.Println("wrote", filepath.Join(dir, name))
+}
+
+// paths splits a comma-separated list of files, dropping empty entries.
+func paths(list string) []string {
+	var out []string
+	for _, p := range strings.Split(list, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // fail prints err and exits with status 1.

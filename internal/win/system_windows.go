@@ -58,6 +58,15 @@ func Open(target string) error {
 	return exec.Command("explorer.exe", target).Start()
 }
 
+// FontsDir is Windows' fonts folder, normally C:\Windows\Fonts.
+func FontsDir() string {
+	dir, err := windows.GetWindowsDirectory()
+	if err != nil {
+		dir = `C:\Windows`
+	}
+	return filepath.Join(dir, "Fonts")
+}
+
 // AppDir is %AppData%\zzz, where zzz keeps its settings, logs and saved images.
 func AppDir() string {
 	dir, err := os.UserConfigDir()

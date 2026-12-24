@@ -7,12 +7,8 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
-	"sync"
 
 	"golang.org/x/image/font"
-	"golang.org/x/image/font/gofont/gobold"
-	"golang.org/x/image/font/gofont/goregular"
-	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 )
 
@@ -40,43 +36,6 @@ var (
 	lineColor  = color.RGBA{60, 64, 72, 255}   // separators, and the borders of boxes not ready
 	debugColor = color.RGBA{0, 220, 255, 255}
 )
-
-// faces is the Go font, regular and bold, at one pixel size.
-type faces struct {
-	regular, bold font.Face
-}
-
-// The fonts are parsed once; faces are cached by size in quarter pixels. faceMu guards faceCache.
-var (
-	fontsOnce sync.Once
-	regular   *opentype.Font
-	bold      *opentype.Font
-	faceCache = map[int]faces{}
-	faceMu    sync.Mutex
-)
-
-// facesFor returns the fonts at a pixel size, cached: the overlays redraw often at a few sizes. A face keeps
-// scratch buffers, so only one goroutine may draw text at a time (the app's overlay worker).
-func facesFor(px float64) faces {
-	// The fonts are built into the binary and known to parse, so the errors are ignored.
-	fontsOnce.Do(func() {
-		regular, _ = opentype.Parse(goregular.TTF)
-		bold, _ = opentype.Parse(gobold.TTF)
-	})
-	// Sizes are rounded to a quarter pixel, so scales that differ by a hair share one face.
-	key := int(px*4 + 0.5)
-	faceMu.Lock()
-	defer faceMu.Unlock()
-	if f, ok := faceCache[key]; ok {
-		return f
-	}
-	opts := &opentype.FaceOptions{Size: float64(key) / 4, DPI: 72, Hinting: font.HintingFull}
-	r, _ := opentype.NewFace(regular, opts)
-	b, _ := opentype.NewFace(bold, opts)
-	f := faces{regular: r, bold: b}
-	faceCache[key] = f
-	return f
-}
 
 // canvas is an image being drawn, with the scale its sizes are multiplied by.
 type canvas struct {

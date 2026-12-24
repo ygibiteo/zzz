@@ -351,7 +351,10 @@ Once members use it, any change an older peer would misread raises `protocol.Ver
 
 ## 11. The overlays (`internal/overlay`)
 
-Sizes are designed for 1440 px and scaled by client height × the size setting; opacity from settings.
+Sizes are designed for 1440 px and scaled by client height × the size setting; opacity from settings. Text is drawn
+with Windows' Segoe UI (which covers Vietnamese) and then Microsoft YaHei (Chinese), each character from the first
+font that has it, with the built-in Go font last (`overlay.UseFonts`, `fonts.go`); line heights come from Segoe UI.
+YaHei, about 20 MB, is read from disk as characters need it rather than kept in memory.
 
 - **Self chip:** `zzz · <connection>`, then the weapon in hand first and the other (`~` marks an estimate), then
   notes: a snapshot saved, detection restarting, not administrator, game not running, HUD not found (60 s in front of
@@ -369,7 +372,8 @@ Sizes are designed for 1440 px and scaled by client height × the size setting; 
   icons and the Mystic Skill wheels, hides nothing of the HUD; the list stops at 95% of the game's height.
 - **Debug boxes:** the sampled diamonds with their readings, and the tracker's conclusions.
 
-`go run ./cmd/preview` draws them from sample data.
+`go run ./cmd/preview` draws them from sample data. It uses the Go font unless given others (`-fonts` and
+`-bold-fonts`, comma-separated files), so on its own the sample's Vietnamese and Chinese names show missing glyphs.
 
 ## 12. Settings (`internal/settings`)
 
@@ -466,8 +470,6 @@ rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites ca
 - Simple mode's guild skill spot isn't measured. Native 1080p has no real crop with the HUD shown; the 4K crops
   scaled down are never wrong (1080p: 53 right, 3 unknown; 1440p: 55 right, 1 unknown), but the replay check has no
   scaled crops.
-- The overlays draw with the built-in Go font, which has no Vietnamese tone marks (ơ, ư, ệ) or Chinese: such names
-  show missing glyphs.
 - The capture library copies the whole display (about 100 MB of buffers at 4K), and the game's frame rate with zzz
   running hasn't been measured. Budgets: under 200 MB, under 2% FPS lost with no stutter, under 1 KB/s up. If it is
   over, the fix is a region copy in the library.
