@@ -14,11 +14,12 @@ import (
 	"time"
 )
 
+// Rates and caps that keep zzz's folders from filling the disk.
 const (
-	every       = 500 * time.Millisecond
-	maxBytes    = 500 << 20
-	unknownGap  = time.Minute
-	maxUnknowns = 200 // candidate looks kept
+	every       = 500 * time.Millisecond // between recorded crops
+	maxBytes    = 500 << 20              // all recordings together; the oldest files go first
+	unknownGap  = time.Minute            // between candidate looks of one slot
+	maxUnknowns = 200                    // candidate looks kept
 )
 
 // Meta is saved next to each crop: enough to replay it through the engine.
@@ -32,13 +33,13 @@ type Meta struct {
 	Notes   []string  `json:"notes,omitempty"` // what zzz concluded
 }
 
-// Recorder writes under a root folder (%AppData%\zzz). One goroutine owns it.
+// Recorder writes under a root folder (%AppData%\zzz). One goroutine owns it: the app's detection worker.
 type Recorder struct {
 	root        string
-	last        time.Time
-	session     string
-	lastUnknown map[string]time.Time
-	written     int64
+	last        time.Time            // when the last crop was recorded
+	session     string               // the recording's folder name, from its first crop; "" between recordings
+	lastUnknown map[string]time.Time // per slot, the last candidate look saved
+	written     int64                // bytes recorded since the folder was last trimmed
 }
 
 // New records under root.
@@ -55,6 +56,7 @@ func (r *Recorder) Record(img image.Image, m Meta) error {
 	if r.session == "" {
 		r.session = m.At.Format("2006-01-02_15-04-05")
 	}
+	// One folder per recording, named by its start; files by the time of day, to the millisecond.
 	dir := filepath.Join(r.root, "recordings", r.session)
 	n, err := save(dir, m.At.Format("150405.000"), img, m)
 	if err != nil {
@@ -80,8 +82,8 @@ func (r *Recorder) Snapshot(img image.Image, m Meta) (string, error) {
 	return filepath.Join(dir, name+".png"), err
 }
 
-// Unknown saves an icon that matched neither weapon (a follow-up or state nobody captured), at most once a minute per
-// slot, so the next release can add it as a look.
+// Unknown saves the crop showing an icon that matched neither weapon (a follow-up or state nobody captured), at most
+// once a minute per slot, so the next release can add it as a look. slot ("q" or "special") says which icon.
 func (r *Recorder) Unknown(slot string, img image.Image, m Meta) error {
 	if m.At.Sub(r.lastUnknown[slot]) < unknownGap {
 		return nil
@@ -91,9 +93,11 @@ func (r *Recorder) Unknown(slot string, img image.Image, m Meta) error {
 	if _, err := save(dir, m.At.Format("2006-01-02_15-04-05")+"-"+slot, img, m); err != nil {
 		return err
 	}
+	// Each candidate is two files, its .png and its .json.
 	return trimCount(dir, maxUnknowns*2)
 }
 
+// save writes img as name.png and m as name.json in dir, and returns how many bytes they take.
 func save(dir, name string, img image.Image, m Meta) (int64, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, err
@@ -120,12 +124,15 @@ func save(dir, name string, img image.Image, m Meta) (int64, error) {
 	return info.Size() + int64(len(meta)), nil
 }
 
+// file is one file found by walk.
 type file struct {
 	path string
 	size int64
 	mod  time.Time
 }
 
+// walk lists every file under root, oldest first, with their total size. Files it can't read are skipped: trimming
+// is best effort.
 func walk(root string) ([]file, int64) {
 	var files []file
 	var total int64
@@ -163,7 +170,8 @@ func trim(root string, limit int64) error {
 	return nil
 }
 
-// trimCount keeps the newest n files of a folder.
+// trimCount keeps the newest n files of a folder. Unlike trim, it stops at and reports the first file it can't
+// delete.
 func trimCount(dir string, n int) error {
 	files, _ := walk(dir)
 	for i := 0; i < len(files)-n; i++ {

@@ -9,6 +9,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// The Windows functions zzz calls by hand. NewLazySystemDLL loads only from the system folder, so a DLL placed
+// next to zzz.exe can't stand in. A proc's Call panics if the function is missing, and its error is the thread's
+// last error even on success: callers check the result first.
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	gdi32    = windows.NewLazySystemDLL("gdi32.dll")
@@ -35,6 +38,7 @@ var (
 	procSetWindowDisplayAffinity  = user32.NewProc("SetWindowDisplayAffinity")
 	procRegisterRawInputDevices   = user32.NewProc("RegisterRawInputDevices")
 	procGetRawInputData           = user32.NewProc("GetRawInputData")
+	procGetAsyncKeyState          = user32.NewProc("GetAsyncKeyState")
 	procGetDC                     = user32.NewProc("GetDC")
 	procReleaseDC                 = user32.NewProc("ReleaseDC")
 	procLoadCursorW               = user32.NewProc("LoadCursorW")
@@ -50,15 +54,22 @@ var (
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 )
 
+// Constants from the Windows headers, named after them (WM_NCHITTEST is wmNCHitTest).
 const (
+	// Window messages. WM_NCHITTEST asks what part of a window the mouse is on: a movable overlay answers
+	// HTCAPTION. WM_ENTERSIZEMOVE and WM_EXITSIZEMOVE bracket a drag. WM_APP tells the UI thread that work from
+	// UI.Do or UI.DoWait is waiting.
 	wmNCHitTest     = 0x0084
 	wmInput         = 0x00FF
 	wmEnterSizeMove = 0x0231
 	wmExitSizeMove  = 0x0232
 	wmApp           = 0x8000
 
-	idcSizeAll = 32646
+	idcSizeAll = 32646 // IDC_SIZEALL: the four-way arrow, the overlays' cursor in move mode
 
+	// Window styles. An overlay is a frameless popup, above other windows, click-through (the mouse reaches the
+	// game), with no taskbar or Alt+Tab entry, drawn with per-pixel alpha by UpdateLayeredWindow, and never
+	// activated, so the game keeps the focus. The hidden Raw Input window is a tool popup too.
 	wsPopup         = 0x80000000
 	wsExTopmost     = 0x00000008
 	wsExTransparent = 0x00000020
@@ -66,6 +77,9 @@ const (
 	wsExLayered     = 0x00080000
 	wsExNoActivate  = 0x08000000
 
+	// SetWindowPos and ShowWindow. Windows caches a window's frame styles: after changing the extended style,
+	// SWP_FRAMECHANGED applies it while the other flags keep position, size, z-order and focus. SW_SHOWNOACTIVATE
+	// shows a window without taking the focus from the game.
 	swpNoSize        = 0x0001
 	swpNoMove        = 0x0002
 	swpNoZOrder      = 0x0004
@@ -74,13 +88,17 @@ const (
 	swHide           = 0
 	swShowNoActivate = 4
 
-	htCaption = 2
+	htCaption = 2 // HTCAPTION: "this is a title bar", so Windows drags the window
 
+	// UpdateLayeredWindow blends with each pixel's own alpha, which AC_SRC_ALPHA needs premultiplied. dibRGB is
+	// BI_RGB, an uncompressed bitmap.
 	ulwAlpha    = 0x02
 	acSrcAlpha  = 0x01
 	dibRGB      = 0
 	wdaExcluded = 0x11 // WDA_EXCLUDEFROMCAPTURE: the window is left out of screen captures, ours included
 
+	// Raw Input. RID_INPUT asks GetRawInputData for the whole event, not only its header; RI_KEY_BREAK marks a
+	// release. RIDEV_INPUTSINK delivers keys to the target window while another one (the game) has the focus.
 	ridInput        = 0x10000003
 	rimTypeKeyboard = 1
 	riKeyBreak      = 0x01
@@ -89,14 +107,23 @@ const (
 	mbIconInformation = 0x40
 )
 
+// gwlExStyle is GWL_EXSTYLE, the extended style's index for Get/SetWindowLongPtrW. It is negative, and Go won't
+// convert a negative constant to uintptr; a variable converts at run time and sign-extends, as Windows expects.
 var gwlExStyle = int32(-20)
 
+// The structures below copy the Windows headers' 64-bit layouts field for field: Windows reads and writes them
+// through pointers, so a field's size or order can't change.
+
+// point is POINT, in physical pixels (the process is DPI aware).
 type point struct{ X, Y int32 }
 
+// rect is RECT; Right and Bottom are one past the last pixel.
 type rect struct{ Left, Top, Right, Bottom int32 }
 
+// size is SIZE.
 type size struct{ CX, CY int32 }
 
+// wndClassEx is WNDCLASSEXW. Size must hold the struct's own size before RegisterClassExW reads it.
 type wndClassEx struct {
 	Size       uint32
 	Style      uint32
@@ -112,6 +139,8 @@ type wndClassEx struct {
 	IconSm     uintptr
 }
 
+// msg is MSG, as GetMessageW fills it: 48 bytes on 64-bit Windows. Private is the documented lPrivate, which sits
+// where the struct would otherwise be padded.
 type msg struct {
 	Hwnd    uintptr
 	Message uint32
@@ -122,10 +151,12 @@ type msg struct {
 	Private uint32
 }
 
+// blendFunction is BLENDFUNCTION. BlendOp 0 is AC_SRC_OVER, the only operation; BlendFlags must be 0.
 type blendFunction struct {
 	BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat byte
 }
 
+// bitmapInfoHeader is BITMAPINFOHEADER. A negative Height makes the rows run top-down, like a Go image's.
 type bitmapInfoHeader struct {
 	Size          uint32
 	Width         int32
@@ -140,12 +171,16 @@ type bitmapInfoHeader struct {
 	ClrImportant  uint32
 }
 
+// bitmapInfo is BITMAPINFO. A 32-bit BI_RGB bitmap has no color table; Colors only completes the layout.
 type bitmapInfo struct {
 	Header bitmapInfoHeader
 	Colors [1]uint32
 }
 
 // 64-bit layouts of the Raw Input structures.
+
+// rawInputDevice is RAWINPUTDEVICE: which devices to listen to (usage page 1, usage 6: keyboards), how, and the
+// window that receives their events.
 type rawInputDevice struct {
 	UsagePage uint16
 	Usage     uint16
@@ -153,6 +188,7 @@ type rawInputDevice struct {
 	Target    uintptr
 }
 
+// rawInputHeader is RAWINPUTHEADER, 24 bytes on 64-bit Windows: the event's data follows it.
 type rawInputHeader struct {
 	Type   uint32
 	Size   uint32
@@ -160,6 +196,7 @@ type rawInputHeader struct {
 	WParam uintptr
 }
 
+// rawKeyboard is RAWKEYBOARD, a keyboard event's data. VKey is the virtual key; Flags has RI_KEY_BREAK on a release.
 type rawKeyboard struct {
 	MakeCode  uint16
 	Flags     uint16

@@ -35,6 +35,7 @@ func main() {
 	for _, a := range list {
 		arts[a.ID] = overlay.ArtInfo{Name: a.Name, Category: a.Category}
 	}
+	// Size 100%, opacity 0.9: the settings' defaults.
 	scale := overlay.Scale(*height, 100)
 	now := time.Now()
 
@@ -48,6 +49,7 @@ func main() {
 
 	in := overlay.CommanderInput{Members: sample(now), Casts: casts(now), Now: now, Online: true, Received: true,
 		Hint: "F10 hide · Shift+F10 view"}
+	// In the order of overlay's view numbers: BySkill, ByMember, RecentCasts.
 	for v, name := range []string{"by-skill", "by-member", "recent-casts"} {
 		in.View = v
 		write(*out, "commander-"+name+".png", overlay.Commander(in, arts, scale, 0.9))
@@ -55,11 +57,13 @@ func main() {
 	in.View, in.Online, in.Link = overlay.BySkill, false, "offline, retrying"
 	write(*out, "commander-offline.png", overlay.Commander(in, arts, scale, 0.9))
 
+	// The Advanced layout's capture region (x 0.74–0.88, y 0.82–0.965 of a 16:9 client area).
 	r := image.Rect(int(0.74*float64(*height)*16/9), int(0.82*float64(*height)), int(0.88*float64(*height)*16/9), int(0.965*float64(*height)))
 	write(*out, "debug.png", overlay.Debug(overlay.DebugInput{Layout: detect.Advanced, ClientW: *height * 16 / 9, ClientH: *height,
 		Region: r, Lines: []string{"A nameless-sword (in hand) ready", "B strategic-sword ~23s"}}, scale))
 }
 
+// m is one sample member: its weapons in slots A and B, and each one's guild skill time left.
 type m struct {
 	name     string
 	squad    int
@@ -67,11 +71,12 @@ type m struct {
 	a, b     string
 	ra, rb   int // seconds until ready, 0 ready
 	offline  bool
-	hidden   bool
-	notInGvG bool
+	hidden   bool // HUD hidden
+	notInGvG bool // outside Guild War
 }
 
-// sample is the plan's mock guild, at one moment.
+// sample is a mock guild at one moment: every category, an offline member, one with the HUD hidden, one outside
+// Guild War with a weapon not recognized, and off-hand estimates.
 func sample(now time.Time) []protocol.MemberView {
 	list := []m{
 		{"DinhDang", 1, "A", "nameless-sword", "strategic-sword", 0, 34, false, false, false},
@@ -106,6 +111,7 @@ func sample(now time.Time) []protocol.MemberView {
 	return out
 }
 
+// casts is a recent-casts feed for sample, oldest first, by its members' ids.
 func casts(now time.Time) []protocol.CastView {
 	return []protocol.CastView{
 		{ID: "id03", MartialArt: "stormbreaker-spear", At: now.Add(-52 * time.Second).UnixMilli()},
@@ -116,6 +122,7 @@ func casts(now time.Time) []protocol.CastView {
 	}
 }
 
+// write saves img as a PNG in dir; any error ends the program.
 func write(dir, name string, img image.Image) {
 	f, err := os.Create(filepath.Join(dir, name))
 	if err != nil {
@@ -128,6 +135,7 @@ func write(dir, name string, img image.Image) {
 	fmt.Println("wrote", filepath.Join(dir, name))
 }
 
+// fail prints err and exits with status 1.
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "preview:", err)
 	os.Exit(1)

@@ -15,13 +15,13 @@ import (
 // UI owns zzz's windows on one OS thread, as Windows requires: the overlays and a hidden window that receives
 // Raw Input. Other goroutines hand it work with Do. Its callbacks run on that thread and must return quickly.
 type UI struct {
-	calls   chan func()
-	sink    uintptr
+	calls   chan func() // work for the UI thread; run when it gets wmApp
+	sink    uintptr     // the hidden window: Raw Input arrives there, and wmApp is posted to it
 	onKey   func(vk uint16, down bool)
 	onMoved func(o *Overlay, x, y int)
 
 	mu       sync.Mutex
-	overlays map[uintptr]*Overlay
+	overlays map[uintptr]*Overlay // by window handle, for the window procedure
 }
 
 // Overlay is one layered window: topmost, click-through unless movable, never focused, left out of captures.
@@ -37,6 +37,8 @@ type Overlay struct {
 	Excluded bool
 }
 
+// One window procedure serves every zzz window. Go can make only a limited number of callbacks, and they are never
+// freed, so it is made once.
 var (
 	wndProcOnce sync.Once
 	wndProcPtr  uintptr
@@ -54,6 +56,8 @@ func StartUI(onKey func(vk uint16, down bool), onMoved func(o *Overlay, x, y int
 	return u, <-ready
 }
 
+// loop is the UI thread: it creates the window class and the Raw Input sink, reports on ready, then runs the message
+// loop for good (zzz never posts WM_QUIT; the process just exits).
 func (u *UI) loop(ready chan<- error) {
 	// Windows delivers a window's messages to the thread that created it.
 	runtime.LockOSThread()
@@ -69,8 +73,8 @@ func (u *UI) loop(ready chan<- error) {
 		ready <- errors.New("registering the window class: " + err.Error())
 		return
 	}
-	// The Raw Input sink: a hidden tool window, as TwoTone uses. RIDEV_INPUTSINK delivers keys while the game is
-	// in front, which RegisterHotKey doesn't.
+	// The Raw Input sink: a hidden tool window, never shown. RIDEV_INPUTSINK delivers keys while the game is in
+	// front, which RegisterHotKey doesn't.
 	sink, _, err := procCreateWindowExW.Call(wsExToolWindow, uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(name)),
 		wsPopup, 0, 0, 0, 0, 0, 0, inst, 0)
 	if sink == 0 {
@@ -78,6 +82,7 @@ func (u *UI) loop(ready chan<- error) {
 		return
 	}
 	u.sink = sink
+	// Usage page 1, usage 6: keyboards. Only key presses are read, never the mouse.
 	dev := rawInputDevice{UsagePage: 0x01, Usage: 0x06, Flags: ridevInputSink, Target: sink}
 	if r, _, err := procRegisterRawInputDevices.Call(uintptr(unsafe.Pointer(&dev)), 1, unsafe.Sizeof(dev)); r == 0 {
 		ready <- errors.New("registering Raw Input: " + err.Error())
@@ -95,7 +100,7 @@ func (u *UI) loop(ready chan<- error) {
 	}
 }
 
-// Do runs f on the UI thread, without waiting.
+// Do runs f on the UI thread, without waiting. Posting wmApp wakes the thread, which then runs every queued call.
 func (u *UI) Do(f func()) {
 	select {
 	case u.calls <- f:
@@ -116,6 +121,8 @@ func (u *UI) DoWait(f func()) {
 	<-done
 }
 
+// wndProc handles the messages of every zzz window, on the UI thread. Most fall through to DefWindowProc, which
+// does the actual dragging once wmNCHitTest says "caption".
 func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 	u := current
 	switch message {
@@ -136,10 +143,12 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 			return htCaption
 		}
 	case wmEnterSizeMove:
+		// A drag starts: redraws stop moving the window, or they'd pull it back to its saved place.
 		if o := u.overlay(hwnd); o != nil {
 			o.dragging = true
 		}
 	case wmExitSizeMove:
+		// The drag ended: report where the window was dropped, for saving.
 		if o := u.overlay(hwnd); o != nil {
 			o.dragging = false
 			var r rect
@@ -174,10 +183,19 @@ func (u *UI) rawInput(handle uintptr) {
 		return
 	}
 	k := (*rawKeyboard)(unsafe.Add(unsafe.Pointer(&buf[0]), hdr))
+	// 0xFF is the extra event some keys send as part of an escaped scan code: not a key of its own.
 	if k.VKey == 0 || k.VKey == 0xFF || u.onKey == nil {
 		return
 	}
+	// RI_KEY_BREAK is set on a release.
 	u.onKey(k.VKey, k.Flags&riKeyBreak == 0)
+}
+
+// KeyDown reports whether a key (a virtual-key code) is down right now, as Windows sees it: the top bit of
+// GetAsyncKeyState. It answers from any thread, unlike GetKeyState.
+func KeyDown(vk uint16) bool {
+	r, _, _ := procGetAsyncKeyState.Call(uintptr(vk))
+	return r&0x8000 != 0
 }
 
 // NewOverlay creates a hidden overlay window. Call it from any goroutine but the UI thread.
@@ -187,6 +205,8 @@ func (u *UI) NewOverlay() (*Overlay, error) {
 	u.DoWait(func() {
 		cls, _ := windows.UTF16PtrFromString(className)
 		inst, _, _ := procGetModuleHandleW.Call(0)
+		// Layered: drawn with per-pixel alpha. Transparent: clicks go through to the game. Tool window: no taskbar
+		// button or Alt+Tab entry. No-activate: never takes the focus from the game.
 		hwnd, _, e := procCreateWindowExW.Call(wsExLayered|wsExTransparent|wsExTopmost|wsExToolWindow|wsExNoActivate,
 			uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(cls)), wsPopup, 0, 0, 1, 1, 0, 0, inst, 0)
 		if hwnd == 0 {
@@ -208,6 +228,8 @@ func (o *Overlay) Show(img *image.RGBA, x, y int) {
 	o.ui.Do(func() { o.show(img, x, y) })
 }
 
+// show hands a drawing to the window: UpdateLayeredWindow takes it from a 32-bit DIB selected into a memory DC. The
+// DIB is made per drawing, since the overlays change size.
 func (o *Overlay) show(img *image.RGBA, x, y int) {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
@@ -221,6 +243,7 @@ func (o *Overlay) show(img *image.RGBA, x, y int) {
 		return
 	}
 	defer procDeleteDC.Call(mem)
+	// A negative height makes the DIB top-down, like image.RGBA, so rows copy straight across.
 	bi := bitmapInfo{Header: bitmapInfoHeader{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32, Compression: dibRGB}}
 	bi.Header.Size = uint32(unsafe.Sizeof(bi.Header))
 	var bits unsafe.Pointer
@@ -241,6 +264,8 @@ func (o *Overlay) show(img *image.RGBA, x, y int) {
 	if o.dragging {
 		ppos = 0
 	}
+	// AC_SRC_ALPHA: each pixel's own alpha, which is why the drawing must be premultiplied. The overlay's opacity
+	// is already in the pixels, so the constant alpha stays 255.
 	blend := blendFunction{SourceConstantAlpha: 255, AlphaFormat: acSrcAlpha}
 	procUpdateLayeredWindow.Call(o.hwnd, screen, ppos, uintptr(unsafe.Pointer(&sz)), mem,
 		uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), ulwAlpha)
@@ -272,6 +297,7 @@ func (o *Overlay) SetMovable(on bool) {
 			style |= wsExTransparent
 		}
 		procSetWindowLongPtrW.Call(o.hwnd, uintptr(gwlExStyle), style)
+		// Windows caches some style bits; SWP_FRAMECHANGED makes it apply the new one, without moving the window.
 		procSetWindowPos.Call(o.hwnd, 0, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged)
 	})
 }

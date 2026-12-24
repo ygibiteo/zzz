@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// DefaultPort is zzz-server's default port, used when an IP or local name is typed without one.
+// DefaultPort is the server's default port, used when an IP or local name is typed without one.
 const DefaultPort = "8787"
 
 // Address turns what a member typed as the server address into the URL zzz connects to. A full ws:// or wss://
@@ -25,6 +25,7 @@ func Address(typed string) (string, error) {
 		}
 		// A server reached by IP or local name rarely has a TLS certificate for it; a domain usually does.
 		if h := hostOnly(host); local(h) || net.ParseIP(h) != nil {
+			// No port typed: add the default one (an IPv6 address gets its brackets back from JoinHostPort).
 			if _, _, err := net.SplitHostPort(host); err != nil {
 				s = strings.Replace(s, host, net.JoinHostPort(strings.Trim(host, "[]"), DefaultPort), 1)
 			}
@@ -49,6 +50,8 @@ func Address(typed string) (string, error) {
 	if u.Path == "" || u.Path == "/" {
 		u.Path = "/ws"
 	}
+	// A user:password@ typed in the address is dropped: the password travels only in hello, never in a URL that
+	// may end up in a log.
 	u.User = nil
 	return u.String(), nil
 }
@@ -63,6 +66,7 @@ func Insecure(rawURL string) bool {
 	return !local(u.Hostname())
 }
 
+// hostOnly is the host without its port or IPv6 brackets.
 func hostOnly(hostport string) string {
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
 		return h
@@ -73,6 +77,8 @@ func hostOnly(hostport string) string {
 // tailscale is the CGNAT range Tailscale gives its devices.
 var _, tailscale, _ = net.ParseCIDR("100.64.0.0/10")
 
+// local reports whether a host is on this PC or the member's own network (a LAN or Tailscale), where an
+// unencrypted connection doesn't cross the internet.
 func local(host string) bool {
 	host = strings.ToLower(host)
 	if host == "localhost" || strings.HasSuffix(host, ".local") {

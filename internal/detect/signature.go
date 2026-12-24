@@ -6,7 +6,8 @@ import (
 	"sync"
 )
 
-// Grid is the signature resolution: a 24×24 brightness grid over the inner diamond.
+// Grid is the signature resolution: a 24×24 brightness grid over the inner diamond. library.json is stored at this
+// size, so changing it means rebuilding the library.
 const Grid = 24
 
 // innerShare is how much of the diamond the signature covers. The rim and the key label are left out.
@@ -35,7 +36,9 @@ var cellInside = func() (in [Grid * Grid]bool) {
 	return
 }()
 
-// Sample area-averages brightness (and near-white coverage) into the grid cells of the inner diamond.
+// Sample area-averages brightness (and near-white coverage) into the grid cells of the inner diamond. Each pixel
+// goes to the cell its center falls in. It is the reference signature: looks are made with it, the Reader's quick
+// signature is one call, and sumTable.sample must give exactly the same cells.
 func Sample(img *image.RGBA, d Diamond) Cells {
 	inner := innerShare * d.Half
 	var sum, white [Grid * Grid]float64
@@ -57,6 +60,7 @@ func Sample(img *image.RGBA, d Diamond) Cells {
 			}
 			v := brightness(img, x, y)
 			sum[i] += v
+			// Bright and nearly gray is the cooldown number's color; visible leaves those cells out.
 			if v >= 0.82 && saturation(img, x, y) <= 0.15 {
 				white[i]++
 			}
@@ -69,7 +73,8 @@ func Sample(img *image.RGBA, d Diamond) Cells {
 			continue
 		}
 		if count[i] == 0 {
-			// At 1080p a cell is under 2 px wide; fall back to the pixel under the cell center.
+			// A cell under a pixel wide (a client area under about 640 px tall) can catch no pixel center; fall
+			// back to the pixel under the cell center.
 			gx, gy := i%Grid, i/Grid
 			x := d.CX - inner + (float64(gx)+0.5)/Grid*2*inner
 			y := d.CY - inner + (float64(gy)+0.5)/Grid*2*inner
@@ -123,7 +128,9 @@ func ncc(a, b *Cells, use *mask) float64 {
 }
 
 // placements are the small shifts and scale changes tried around the expected diamond, as shares of its
-// half-diagonal: ±6% each way, 125 in all.
+// half-diagonal: ±6% each way, 125 in all, so a few pixels' error in the icon's position or size doesn't cost the
+// match. Each is an offset: CX and CY shift by shares of Half, Half scales it. The steps are symmetric around 0, so
+// the middle one is the unshifted placement (see center).
 var placements = func() (out []Diamond) {
 	steps := []float64{-0.06, -0.03, 0, 0.03, 0.06}
 	for _, dx := range steps {
@@ -140,6 +147,7 @@ var placements = func() (out []Diamond) {
 // over every cell is a dot product: ready icons and looks are compared this way, and looks never change.
 type unit [Grid * Grid]float32
 
+// toUnit turns a signature into a unit. Cells outside the diamond stay 0, so they add nothing to a dot product.
 func toUnit(c *Cells) (u unit) {
 	var mean float64
 	n := 0
@@ -169,6 +177,7 @@ func toUnit(c *Cells) (u unit) {
 	return u
 }
 
+// dot of two units is their NCC over every cell of the inner diamond.
 func dot(a, b *unit) float64 {
 	var s float64
 	for i := range a {
@@ -179,12 +188,12 @@ func dot(a, b *unit) float64 {
 
 // live is one HUD icon sampled at every placement, with the cells that can be compared.
 type live struct {
-	cells   []Cells
-	units   []unit // cells as units
-	visible mask
+	cells   []Cells // one per placement, in the order of placements
+	units   []unit  // cells as units
+	visible mask    // the cells a cooling icon is compared on (see visible)
 }
 
-// bestUnit and worstUnit are best and worst over every cell.
+// bestUnit is t's highest NCC with the icon over all placements, comparing every cell.
 func (l *live) bestUnit(t *unit) float64 {
 	v := -1.0
 	for i := range l.units {
@@ -193,6 +202,8 @@ func (l *live) bestUnit(t *unit) float64 {
 	return v
 }
 
+// worstUnit is t's lowest NCC with the icon over all placements, comparing every cell: strongly negative when the
+// icon is t inverted, as a dark icon is to its own lit look.
 func (l *live) worstUnit(t *unit) float64 {
 	v := 1.0
 	for i := range l.units {
@@ -223,6 +234,7 @@ func sampleLive(img *image.RGBA, d Diamond, cells []Cells, units []unit) live {
 	return l
 }
 
+// sumPool keeps summed-area tables between reads, so their buffers aren't allocated again for every icon.
 var sumPool = sync.Pool{New: func() any { return new(sumTable) }}
 
 // sumTable holds running sums of brightness and of near-white pixels over a rectangle of the image (zero outside
@@ -254,6 +266,7 @@ func newSumTable(img *image.RGBA, r image.Rectangle) *sumTable {
 					rowW++
 				}
 			}
+			// The entry above plus this row's running sum: everything above and to the left, this pixel included.
 			i := (y+1)*(w+1) + x + 1
 			t.bright[i] = t.bright[i-w-1] + rowB
 			t.wht[i] = t.wht[i-w-1] + rowW
@@ -324,7 +337,7 @@ func (t *sumTable) sample(img *image.RGBA, d Diamond) Cells {
 	return c
 }
 
-// center is the unshifted placement.
+// center is the unshifted placement: the middle of placements.
 func (l *live) center() *Cells { return &l.cells[len(placements)/2] }
 
 // best is the look's best score over all placements, over the given cells.
@@ -336,16 +349,7 @@ func (l *live) best(t *Cells, use *mask) float64 {
 	return v
 }
 
-// worst is the look's lowest score over all placements: strongly negative when the icon is the look inverted.
-func (l *live) worst(t *Cells, use *mask) float64 {
-	v := 1.0
-	for i := range l.cells {
-		v = min(v, ncc(&l.cells[i], t, use))
-	}
-	return v
-}
-
-// usedShare is how much of the icon the mask compares (1 for every cell).
+// usedShare is how much of the icon the mask compares (1 for every cell): a cooling icon's weight in Identify.
 func usedShare(m *mask) float64 {
 	n, used := 0, 0
 	for i := range m {

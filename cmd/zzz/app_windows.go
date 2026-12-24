@@ -24,15 +24,15 @@ import (
 	"github.com/ygibiteo/zzz/internal/win"
 )
 
-// app holds what the workers share; everything behind mu.
+// app holds what the workers share. The fields above saveMu are set once in start; the ones below mu are behind it.
 type app struct {
 	ctx  context.Context
 	quit context.CancelFunc
-	dir  string
+	dir  string // %AppData%\zzz: settings.json, the logs and the recordings
 
 	lib    *detect.Library
 	digits []detect.GlyphTemplate
-	arts   overlay.Arts
+	arts   overlay.Arts // martial arts' names and categories, for the overlays
 	link   *link.Link
 	ui     *win.UI
 	page   *settings.Page
@@ -40,29 +40,33 @@ type app struct {
 
 	chip, commander, debugBox *win.Overlay
 
-	keys      chan keyEvent
-	snapshots chan struct{}
+	// The channels hand work to the workers. Senders never block: keys drops presses past 64, and snapshots and
+	// rebinds hold one pending signal.
+	keys      chan keyEvent // key presses and releases from the UI thread to the hotkey worker
+	snapshots chan struct{} // the next detection frame is saved as a snapshot
 	rebinds   chan struct{} // the hotkeys changed in settings
 
 	saveMu      sync.Mutex // one settings.json write at a time
 	mu          sync.Mutex
 	set         settings.Settings
-	password    string // decrypted; in memory only
-	out         engine.Output
+	password    string         // decrypted; in memory only
+	out         engine.Output  // the engine's last output, for the overlays and the settings page
 	reading     detect.Reading // a copy of the last reading's states, for the debug boxes
-	region      engine.Region
+	region      engine.Region  // the last cluster crop, where the debug boxes go
 	game        win.Game
 	gameOK      bool
 	commanderOn bool
-	view        int
-	moving      bool
+	view        int       // the commander view's page: by skill, by member, recent casts
+	moving      bool      // move mode: the overlays take the mouse and can be dragged
 	restarting  time.Time // a worker recovered from a crash recently
 	notice      string    // a short message for the chip ("snapshot saved")
 	noticeUntil time.Time
 }
 
 func main() {
+	// Before any window exists: positions and captures are then in physical pixels on every monitor.
 	win.SetDPIAware()
+	// A second zzz would draw a second set of overlays and act on every hotkey twice.
 	if !win.SingleInstance() {
 		win.Message("zzz is already running: its icon is in the tray.")
 		return
@@ -86,6 +90,8 @@ func main() {
 	a.shutdown()
 }
 
+// start loads the built-in data and the settings, starts the UI thread with its overlays, the link, the settings
+// page and the three workers, and opens the settings page when the server or the name isn't set yet.
 func start(dir string) (*app, error) {
 	ctx, quit := context.WithCancel(context.Background())
 	a := &app{ctx: ctx, quit: quit, dir: dir, admin: win.IsAdmin(), keys: make(chan keyEvent, 64),
@@ -160,6 +166,7 @@ func (a *app) supervise(name string, run func(context.Context)) {
 		if a.ctx.Err() != nil {
 			return
 		}
+		// A worker that ran a minute before crashing hit a rare case, not a crash loop: back to a short wait.
 		if time.Since(began) > time.Minute {
 			wait = time.Second
 		}
@@ -171,12 +178,14 @@ func (a *app) supervise(name string, run func(context.Context)) {
 	}
 }
 
+// shutdown stops the workers and saves the settings one last time.
 func (a *app) shutdown() {
 	a.quit()
-	a.mu.Lock()
-	s := a.set
-	a.mu.Unlock()
-	if err := s.Save(a.settingsPath()); err != nil {
+	// Under saveMu: a save from update may still be running, and two saves share the temporary file.
+	a.saveMu.Lock()
+	err := a.settings().Save(a.settingsPath())
+	a.saveMu.Unlock()
+	if err != nil {
 		log.Printf("saving settings: %v", err)
 	}
 	a.page.Close()
@@ -185,6 +194,8 @@ func (a *app) shutdown() {
 
 func (a *app) settingsPath() string { return filepath.Join(a.dir, "settings.json") }
 
+// decrypt turns the stored password (base64 of a DPAPI blob, which only this Windows account can open) back into
+// text, or "" when there is none or it can't be opened.
 func (a *app) decrypt(stored string) string {
 	if stored == "" {
 		return ""
@@ -202,7 +213,8 @@ func (a *app) decrypt(stored string) string {
 	return string(plain)
 }
 
-// applyLink gives the link the current settings and UID.
+// applyLink gives the link the current settings and UID. A UID typed in Settings wins over the one read from the
+// screen, for members whose UID zzz can't read. The link reconnects only when something in it changed.
 func (a *app) applyLink() {
 	a.mu.Lock()
 	s, pw, uid := a.set, a.password, a.set.UID
@@ -232,12 +244,15 @@ func (a *app) update(change func(*settings.Settings)) error {
 	return err
 }
 
+// settings is a copy of the current settings.
 func (a *app) settings() settings.Settings {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.set
 }
 
+// pageView is what the settings page shows: the settings and zzz's status. The password never leaves zzz (only
+// whether one is set), and the UID is masked.
 func (a *app) pageView() settings.View {
 	a.mu.Lock()
 	s, pwSet, out, game, gameOK := a.set, a.password != "", a.out, a.game, a.gameOK
@@ -276,6 +291,7 @@ func (a *app) pageSave(f settings.Form) error {
 	if err := p.Check(); err != nil {
 		return err
 	}
+	// The password: nil keeps the stored one, "" clears it, anything else is stored encrypted for this account.
 	stored := ""
 	if f.Password != nil && *f.Password != "" {
 		blob, err := win.DPAPI{}.Protect([]byte(*f.Password))
@@ -295,6 +311,7 @@ func (a *app) pageSave(f settings.Form) error {
 	})
 }
 
+// pageAction runs one of the settings page's buttons.
 func (a *app) pageAction(name string) error {
 	switch name {
 	case "reset-positions":
@@ -316,6 +333,7 @@ func (a *app) snapshot() {
 	}
 }
 
+// setNotice shows a short message on the chip for 4 seconds.
 func (a *app) setNotice(s string) {
 	a.mu.Lock()
 	a.notice, a.noticeUntil = s, time.Now().Add(4*time.Second)
@@ -336,6 +354,7 @@ func (a *app) notes(now time.Time) []string {
 	if !a.admin {
 		n = append(n, "not running as administrator: hotkeys won't work in game")
 	}
+	// Only the first of these applies: each one makes the ones after it beside the point.
 	v := a.out.View
 	switch {
 	case !a.gameOK:
@@ -353,6 +372,8 @@ func (a *app) notes(now time.Time) []string {
 	return n
 }
 
+// trayReady builds the tray menu once the tray is up, and handles its clicks in one goroutine. Every 2 s it also
+// refreshes the status line and the check marks, which hotkeys and the settings page change too.
 func (a *app) trayReady() {
 	systray.SetIcon(overlay.ICO(32))
 	systray.SetTitle("zzz")
@@ -401,6 +422,7 @@ func (a *app) trayReady() {
 	}()
 }
 
+// setChecked changes a check mark only when it differs: each change updates the native menu.
 func setChecked(item *systray.MenuItem, on bool) {
 	if on != item.Checked() {
 		if on {

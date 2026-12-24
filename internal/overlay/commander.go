@@ -13,39 +13,41 @@ import (
 
 // Commander view modes, switched with Shift+F10.
 const (
-	BySkill = iota
-	ByMember
-	RecentCasts
-	Views
+	BySkill     = iota // per category, each martial art with its owners
+	ByMember           // squads, then names, with both weapons each
+	RecentCasts        // the last guild skills cast
+	Views              // how many modes there are: the next-view hotkey cycles through them
 )
 
-// Categories in the order commanders ask about them: "who has a shield up?" first.
+// Categories in the order commanders ask about them: "who has a shield up?" first. They are the categories used in
+// martial-arts.json; a martial art with any other category is left out of the By skill view.
 var Categories = []string{"Protect", "Heal", "Anti-heal", "Control", "Damage", "Move"}
 
 // CommanderInput is what the commander view shows.
 type CommanderInput struct {
 	Members  []protocol.MemberView
-	Casts    []protocol.CastView
-	Offset   time.Duration // server clock minus this PC's
-	Now      time.Time
-	View     int
-	Online   bool   // connected to the server
-	Link     string // the connection's status in words, shown when offline
-	Received bool   // a roster has arrived
-	Hint     string // "F10 hide · Shift+F10 view"
-	MaxH     int    // the tallest it may be, in pixels
+	Casts    []protocol.CastView // the server's recent casts, oldest first
+	Offset   time.Duration       // server clock minus this PC's
+	Now      time.Time           // this PC's clock; countdowns add Offset to it
+	View     int                 // BySkill, ByMember or RecentCasts
+	Online   bool                // connected to the server
+	Link     string              // the connection's status in words, shown when offline
+	Received bool                // a roster has arrived
+	Hint     string              // "F10 hide · Shift+F10 view"
+	MaxH     int                 // the tallest it may be, in pixels; 0 means 900 design pixels
 }
 
 // entry is one weapon of one member.
 type entry struct {
 	m         *protocol.MemberView
 	w         protocol.WeaponView
-	remaining time.Duration
+	remaining time.Duration // cooling: time left on the server's clock
 	inHand    bool
-	ready     bool
-	dim       bool
+	ready     bool // ready, or cooling with its time run out
+	dim       bool // offline or HUD hidden: an estimate, drawn faded and never counted as ready
 }
 
+// entries lists the recognized weapons of members in Guild War; outside it a member sends no guild skill states.
 func entries(in CommanderInput) []entry {
 	serverNow := in.Now.Add(in.Offset)
 	var out []entry
@@ -67,6 +69,8 @@ func entries(in CommanderInput) []entry {
 	return out
 }
 
+// status is the entry's label: "ready", a time left, "blocked" or "?". An off-hand time is always marked as an
+// estimate, since only the weapon in hand's guild skill is on the member's HUD.
 func (e entry) status() string {
 	if e.ready {
 		return "ready"
@@ -74,7 +78,8 @@ func (e entry) status() string {
 	return WeaponStatus(e.w.Status, e.remaining, e.w.Estimated || !e.inHand)
 }
 
-// Commander draws the commander view.
+// Commander draws the commander view: a header with who's online and the ready count per category, then the view
+// chosen by in.View. It is 460 design pixels wide and as tall as its content, up to in.MaxH.
 func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA {
 	width := int(460 * scale)
 	maxH := in.MaxH
@@ -93,6 +98,7 @@ func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA
 		}
 	}
 	c.text(pad, y, fmt.Sprintf("%d of %d online", online, len(in.Members)), textColor, true)
+	// The hotkey hint is right-aligned and gets at most half the width, so it never runs into the online count.
 	hint := c.fit(in.Hint, width/2, false)
 	c.text(width-pad-c.measure(hint, false), y, hint, faintText, false)
 	y += lh
@@ -101,6 +107,7 @@ func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA
 		y += lh
 	}
 
+	// Ready count per category. Faded members don't count: their readings are estimates.
 	all := entries(in)
 	x := pad
 	for _, cat := range Categories {
@@ -136,6 +143,7 @@ func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA
 	default:
 		y = c.bySkill(all, arts, y, width, maxH)
 	}
+	// y is the baseline of the line that would come next; minus an ascent it is just below the last line drawn.
 	height := min(maxH, y-c.ascent()+pad)
 	out := newCanvas(width, height, scale)
 	out.panel(out.img.Rect, opacity)
@@ -143,9 +151,11 @@ func Commander(in CommanderInput, arts Arts, scale, opacity float64) *image.RGBA
 	return out.img
 }
 
-// bySkill: per category, each martial art with its owners, ready first.
+// bySkill: per category, each martial art with its owners, ready first. It starts at baseline y, stops before a
+// line would pass maxH, and returns the baseline of the line that would come next.
 func (c *canvas) bySkill(all []entry, arts Arts, y, width, maxH int) int {
 	pad, lh := c.px(12), c.lineHeight()
+	// The martial art's name takes a fixed column; its owners' boxes fill the rest and wrap under it.
 	nameW := c.px(132)
 	for _, cat := range Categories {
 		var in []entry
@@ -179,6 +189,7 @@ func (c *canvas) bySkill(all []entry, arts Arts, y, width, maxH int) int {
 		sort.Slice(names, func(i, j int) bool { return arts.name(names[i]) < arts.name(names[j]) })
 		for _, art := range names {
 			owners := byArt[art]
+			// Ready first, then the soonest ready, then the weapon in hand: it can be cast without a swap.
 			sort.SliceStable(owners, func(i, j int) bool {
 				a, b := owners[i], owners[j]
 				if a.ready != b.ready {
@@ -192,6 +203,7 @@ func (c *canvas) bySkill(all []entry, arts Arts, y, width, maxH int) int {
 			if y > maxH-lh {
 				return y
 			}
+			// The martial art's diamond is orange while any owner shown live has it ready.
 			lit := false
 			for _, e := range owners {
 				lit = lit || (e.ready && !e.dim)
@@ -207,6 +219,8 @@ func (c *canvas) bySkill(all []entry, arts Arts, y, width, maxH int) int {
 			for _, e := range owners {
 				label := e.m.Name + " " + e.status()
 				w := c.measure(label, false) + c.px(18)
+				// A box that doesn't fit wraps to the next line, unless it is already first on its line: wrapping
+				// it would only leave an empty line.
 				if x+w > width-pad && x > pad+nameW {
 					x, y = pad+nameW, y+lh
 					if y > maxH-lh {
@@ -225,6 +239,7 @@ func (c *canvas) bySkill(all []entry, arts Arts, y, width, maxH int) int {
 // chipBox draws one weapon's status box: green when ready, solid in hand, dashed off-hand; faded when the member's
 // HUD is hidden or it is offline. It returns its width.
 func (c *canvas) chipBox(x, y int, label string, e entry) int {
+	// 13 design pixels before the label leave room for the ready diamond; 5 after it.
 	w := c.measure(label, false) + c.px(18)
 	top := y - c.ascent() - c.px(2)
 	r := image.Rect(x, top, x+w, top+c.lineHeight()-c.px(1))
@@ -244,7 +259,7 @@ func (c *canvas) chipBox(x, y int, label string, e entry) int {
 	return w
 }
 
-// byMember: squads in order, then names; both weapons per member.
+// byMember: squads in order, then names; both weapons per member. Same y and maxH rules as bySkill.
 func (c *canvas) byMember(in CommanderInput, arts Arts, y, width, maxH int) int {
 	pad, lh := c.px(12), c.lineHeight()
 	members := append([]protocol.MemberView(nil), in.Members...)
@@ -258,6 +273,7 @@ func (c *canvas) byMember(in CommanderInput, arts Arts, y, width, maxH int) int 
 	for _, e := range entries(in) {
 		byID[e.m.ID] = append(byID[e.m.ID], e)
 	}
+	// A name column, then one column per weapon: the martial art's name, with its box at the column's right edge.
 	nameW, col := c.px(110), (width-2*pad-c.px(110))/2
 	for _, m := range members {
 		if y > maxH-lh {
@@ -279,6 +295,7 @@ func (c *canvas) byMember(in CommanderInput, arts Arts, y, width, maxH int) int 
 		case !m.InGuildWar:
 			c.text(pad+nameW, y, "not in Guild War", fade(dimText), false)
 		default:
+			// Only recognized weapons have entries, so the columns follow them, not the slots.
 			for i, e := range byID[m.ID] {
 				x := pad + nameW + i*col
 				st := e.status()
@@ -292,7 +309,8 @@ func (c *canvas) byMember(in CommanderInput, arts Arts, y, width, maxH int) int 
 	return y
 }
 
-// recentCasts: the last 6 guild skills used, newest first, with how long ago.
+// recentCasts: the last 6 guild skills used, newest first, with how long ago. It doesn't check the height: there
+// are at most 6 lines, and anything past maxH is cut off with the canvas.
 func (c *canvas) recentCasts(in CommanderInput, arts Arts, y, width int) int {
 	pad, lh := c.px(12), c.lineHeight()
 	names := map[string]string{}
@@ -303,10 +321,12 @@ func (c *canvas) recentCasts(in CommanderInput, arts Arts, y, width int) int {
 		c.text(pad, y, "no casts yet", dimText, false)
 		return y + lh
 	}
+	// Casts come oldest first; a cast's time is on the server's clock.
 	serverNow := in.Now.Add(in.Offset)
 	for i := len(in.Casts) - 1; i >= 0; i-- {
 		cast := in.Casts[i]
 		ago := int(serverNow.Sub(time.UnixMilli(cast.At)).Seconds())
+		// The clock offset carries the last message's delay, so a fresh cast can seem a moment in the future.
 		c.text(pad, y, fmt.Sprintf("%d s ago", max(0, ago)), dimText, false)
 		c.text(pad+c.px(70), y, c.fit(names[cast.ID], c.px(90), false), textColor, false)
 		label := arts.name(cast.MartialArt) + " · " + arts.category(cast.MartialArt)
@@ -316,7 +336,8 @@ func (c *canvas) recentCasts(in CommanderInput, arts Arts, y, width int) int {
 	return y
 }
 
-// fade dims a color for members whose readings are estimates (HUD hidden or offline).
+// fade dims a color for members whose readings are estimates (HUD hidden or offline). Scaling all four premultiplied
+// channels gives the same color at 45% opacity; >> 8 turns RGBA's 16-bit values back into bytes.
 func fade(col color.Color) color.Color {
 	r, g, b, a := col.RGBA()
 	k := uint32(45)

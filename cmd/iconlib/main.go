@@ -27,6 +27,7 @@ import (
 	"github.com/ygibiteo/zzz/internal/icons"
 )
 
+// Paths from the repository's root: run iconlib from there.
 const (
 	testdata    = "testdata"
 	libraryPath = "internal/icons/library.json"
@@ -53,11 +54,14 @@ func main() {
 	}
 }
 
+// fail prints err and exits with status 1.
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "iconlib:", err)
 	os.Exit(1)
 }
 
+// runCrop cuts every capture's crop out of its full screenshot, found by file name in the -src folders, into
+// testdata. The screenshots stay where they are: they show the UID.
 func runCrop(args []string) error {
 	fs := flag.NewFlagSet("crop", flag.ExitOnError)
 	src := fs.String("src", "", "comma-separated folders holding the full screenshots")
@@ -77,6 +81,7 @@ func runCrop(args []string) error {
 		}
 		// The crop is in client pixels; the client area starts at (Client.X, Client.Y) in the screenshot.
 		r := image.Rect(c.Client.X+c.Crop.X, c.Client.Y+c.Crop.Y, c.Client.X+c.Crop.X+c.Crop.W, c.Client.Y+c.Crop.Y+c.Crop.H)
+		// Any part of the crop outside the screenshot stays transparent black.
 		crop := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 		for y := range r.Dy() {
 			for x := range r.Dx() {
@@ -93,6 +98,8 @@ func runCrop(args []string) error {
 	return nil
 }
 
+// find looks for a screenshot by name in dirs, in order. A leading ~/ is the home folder: the shell leaves the ones
+// after a comma alone.
 func find(name string, dirs []string) (string, error) {
 	for _, d := range dirs {
 		d = strings.TrimSpace(d)
@@ -112,6 +119,7 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
+// writePNG writes img to path. The close error counts too: a failed write can show up only there.
 func writePNG(path string, img image.Image) error {
 	f, err := os.Create(path)
 	if err != nil {
@@ -124,6 +132,9 @@ func writePNG(path string, img image.Image) error {
 	return f.Close()
 }
 
+// runDigits builds digits.json: the UID line's glyphs labelled with -text, plus a 9 from a cooldown. Each
+// character's glyphs are averaged into one template, so the file holds shapes, never the line. Neither the
+// screenshot nor -text is saved.
 func runDigits(args []string) error {
 	fs := flag.NewFlagSet("digits", flag.ExitOnError)
 	src := fs.String("src", "", "a screenshot whose UID line is readable")
@@ -139,6 +150,7 @@ func runDigits(args []string) error {
 		return err
 	}
 	r := detect.Frame{Img: img, ClientW: cl.W, ClientH: cl.H, X: cl.X, Y: cl.Y}.UIDRect()
+	// The UID line isn't on a cooldown's dark layer.
 	glyphs, _ := detect.Glyphs(img, r, false)
 	labels := []rune(*text)
 	if len(glyphs) < len(labels) {
@@ -180,6 +192,7 @@ func runDigits(args []string) error {
 	return nil
 }
 
+// parseRect reads -client: where the game's client area sits in the screenshot, as x,y,w,h in pixels.
 func parseRect(s string) (captures.Rect, error) {
 	parts := strings.Split(s, ",")
 	if len(parts) != 4 {
@@ -196,6 +209,8 @@ func parseRect(s string) (captures.Rect, error) {
 	return captures.Rect{X: v[0], Y: v[1], W: v[2], H: v[3]}, nil
 }
 
+// runLibrary rebuilds library.json from the crops listed in captures.json. It must build it exactly as the replay
+// check does, since the check fails when the bytes differ.
 func runLibrary() error {
 	caps, err := captures.Load(testdata)
 	if err != nil {

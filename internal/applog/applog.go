@@ -12,18 +12,19 @@ import (
 	"time"
 )
 
+// The log's caps: about 3 MB on disk, and one line a minute per repeated message.
 const (
-	maxSize  = 1 << 20
-	keep     = 2
-	repeatOf = time.Minute
+	maxSize  = 1 << 20     // bytes in zzz.log before it is rotated
+	keep     = 2           // previous files kept: zzz.1.log, zzz.2.log
+	repeatOf = time.Minute // how often Repeat logs one key at most
 )
 
 // File is a size-capped log file. It is safe for concurrent use.
 type File struct {
-	mu   sync.Mutex
+	mu   sync.Mutex // guards the fields below
 	path string
-	f    *os.File
-	size int64
+	f    *os.File // nil after a failed rotation: lines are then dropped
+	size int64    // bytes in the current file
 }
 
 // Open opens (or creates) the log in dir and makes it the standard logger's output.
@@ -40,6 +41,7 @@ func Open(dir string) (*File, error) {
 	return lf, nil
 }
 
+// open opens the log for appending, so a restart keeps adding to it, and counts what it already holds toward the cap.
 func (l *File) open() error {
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -69,9 +71,13 @@ func (l *File) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// rotate moves zzz.log to zzz.1.log and starts an empty zzz.log. Errors are ignored: logging never fails the caller.
 func (l *File) rotate() {
+	// The file is closed first: Windows can't rename an open file.
 	l.f.Close()
 	base := l.path[:len(l.path)-len(".log")]
+	// Oldest first, so no file is overwritten before it has moved on: zzz.1.log replaces zzz.2.log (the oldest is
+	// dropped), then zzz.log becomes zzz.1.log.
 	for i := keep; i >= 1; i-- {
 		from := base + ".log"
 		if i > 1 {
@@ -94,11 +100,13 @@ func (l *File) Close() error {
 	return l.f.Close()
 }
 
+// repeats holds Repeat's state per key; repeatMu guards it. Keys are a few fixed names, so the map stays small.
 var (
 	repeatMu sync.Mutex
 	repeats  = map[string]*repeat{}
 )
 
+// repeat is one key's last logged time and how many times it came since.
 type repeat struct {
 	last  time.Time
 	count int
@@ -121,7 +129,7 @@ func Repeat(key, format string, args ...any) {
 	}
 	extra := ""
 	if r.count > 0 {
-		extra = fmt.Sprintf(" (%d more times in the last minute)", r.count)
+		extra = fmt.Sprintf(" (%d more times since it was last logged)", r.count)
 	}
 	r.last, r.count = now, 0
 	repeatMu.Unlock()

@@ -15,17 +15,19 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// GameProcess is the game client's executable, as TwoTone finds it.
+// GameProcess is the game client's executable.
 const GameProcess = "wwm.exe"
 
 // Game is the game window and where its client area is on screen, in physical pixels.
 type Game struct {
 	Hwnd                               uintptr
 	ClientX, ClientY, ClientW, ClientH int
-	Foreground, Minimized              bool
+	// Foreground is as of the lookup, up to 2 s old; Foreground(Hwnd) answers for right now.
+	Foreground, Minimized bool
 }
 
-// FindGame looks for the game's window: the largest visible one of wwm.exe.
+// FindGame looks for the game's window: the largest visible one of wwm.exe, as the game may own other windows
+// (a launcher, a hidden helper). Cloaked windows (on another virtual desktop) are skipped.
 func FindGame(ctx context.Context) (Game, bool) {
 	pids := gamePIDs()
 	if len(pids) == 0 {
@@ -99,9 +101,9 @@ func geometry(hwnd uintptr) (Game, bool) {
 // area out of its frames. It copies only small regions: converting a whole 4K frame would cost more than detection.
 type Grabber struct {
 	stream  *screencapture.Stream
-	display screencapture.Display
-	frame   screencapture.Frame
-	bufs    map[string]*image.RGBA
+	display screencapture.Display  // the display the stream captures
+	frame   screencapture.Frame    // the frame Next took, lent by the library until the next Next
+	bufs    map[string]*image.RGBA // one reused buffer per crop name, so a frame allocates nothing
 }
 
 // NewGrabber makes a grabber; Ensure starts its stream.
@@ -110,6 +112,7 @@ func NewGrabber() *Grabber { return &Grabber{bufs: map[string]*image.RGBA{}} }
 // Ensure (re)starts the stream when the game moved to another display, the display layout changed or the stream
 // failed. The library itself rebuilds a stream lost to a UAC prompt or a display-mode change.
 func (g *Grabber) Ensure(ctx context.Context, game Game) error {
+	// The game is on the display that holds its client area's center.
 	cx, cy := game.ClientX+game.ClientW/2, game.ClientY+game.ClientH/2
 	if g.stream != nil && g.stream.Err() == nil && contains(g.display.Bounds, cx, cy) {
 		return nil
@@ -133,6 +136,7 @@ func (g *Grabber) Ensure(ctx context.Context, game Game) error {
 	return errors.New("the game isn't on any display")
 }
 
+// contains reports whether a point of the virtual screen is inside r.
 func contains(r screencapture.Rect, x, y int) bool {
 	return x >= r.X && y >= r.Y && x < r.X+r.W && y < r.Y+r.H
 }
@@ -168,6 +172,7 @@ func (g *Grabber) Crop(game Game, r engine.Region, name string) *detect.Frame {
 	fx0, fy0 := game.ClientX+x0-g.display.Bounds.X, game.ClientY+y0-g.display.Bounds.Y
 	for y := range h {
 		dst := buf.Pix[y*buf.Stride : y*buf.Stride+w*4]
+		// Pixels off the display (a window partly off screen) come out transparent black, which reads as nothing.
 		row := g.frame.Row(fy0 + y)
 		if row == nil {
 			clear(dst)
@@ -179,6 +184,7 @@ func (g *Grabber) Crop(game Game, r engine.Region, name string) *detect.Frame {
 				dst[x*4], dst[x*4+1], dst[x*4+2], dst[x*4+3] = 0, 0, 0, 0
 				continue
 			}
+			// The frame is BGRA; the screen has no transparency, so alpha is always 255.
 			dst[x*4], dst[x*4+1], dst[x*4+2], dst[x*4+3] = row[sx+2], row[sx+1], row[sx], 255
 		}
 	}

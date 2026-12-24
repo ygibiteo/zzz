@@ -11,9 +11,10 @@ func inBounds(img *image.RGBA, x, y int) bool {
 	return image.Pt(x, y).In(img.Bounds())
 }
 
-// rgb returns the pixel's red, green and blue, 0–255.
+// rgb returns the pixel's red, green and blue, 0–255. The pixel must be inside the image: callers check inBounds.
 func rgb(img *image.RGBA, x, y int) (r, g, b uint8) {
 	i := img.PixOffset(x, y)
+	// The small cap is for speed, as in image.RGBA's own pixel methods (golang.org/issue/27857).
 	p := img.Pix[i : i+3 : i+3]
 	return p[0], p[1], p[2]
 }
@@ -34,7 +35,7 @@ func saturation(img *image.RGBA, x, y int) float64 {
 	return float64(hi-min(r, g, b)) / float64(hi)
 }
 
-// hue is HSV hue in degrees, 0–360.
+// hue is HSV hue in degrees, 0–360, and 0 for a gray. It takes the channels because ReadState already has them.
 func hue(r, g, b uint8) float64 {
 	rf, gf, bf := float64(r)/255, float64(g)/255, float64(b)/255
 	hi, lo := max(rf, gf, bf), min(rf, gf, bf)
@@ -60,13 +61,16 @@ func hue(r, g, b uint8) float64 {
 // box is a connected blob of mask pixels with its inclusive bounding box.
 type box struct {
 	X0, Y0, X1, Y1 int
-	N              int
+	N              int // the blob's pixel count
 }
 
 // components labels the connected regions of mask (w×h, row-major) and returns their boxes in mask coordinates.
-// seen (zeroed, as long as mask) and stack are the caller's buffers.
+// With eight, diagonal neighbors join too, so a thin text stroke's diagonal steps stay one blob. seen (zeroed, as
+// long as mask) and stack are the caller's buffers.
 func components(mask []bool, w, h int, eight bool, seen []bool, stackBuf *[]int) []box {
 	var out []box
+	// A flood fill with an explicit stack kept in the caller's buffer: no recursion, and no allocation for it once
+	// the buffer has grown.
 	stack := (*stackBuf)[:0]
 	defer func() { *stackBuf = stack }()
 	for start := range mask {

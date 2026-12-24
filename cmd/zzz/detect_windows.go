@@ -35,10 +35,13 @@ func (a *app) detect(ctx context.Context) {
 
 	var game win.Game
 	var gameOK bool
+	// cluster is the last crop, kept across ticks: duplication sends a frame only when the screen changes, so a still
+	// HUD is read from the crop of its last change. freshAt is when that crop was taken.
 	var lastFind, freshAt time.Time
 	var cluster *detect.Frame
 	var lastArts [2]string
 	lastUID := ""
+	// n counts ticks, so slow mode reads one tick in slowEvery.
 	for n := 0; ; n++ {
 		select {
 		case <-ctx.Done():
@@ -84,10 +87,12 @@ func (a *app) detect(ctx context.Context) {
 				in.Cluster = cluster
 			}
 		} else {
+			// No game to read: let go of the duplication stream, which holds a GPU resource; Ensure restarts it.
 			grab.Close()
 			cluster = nil
 		}
 
+		// The engine steps on every tick, frame or not, so the tracker's timers and "HUD hidden" keep moving.
 		out = eng.Step(in)
 		var rd detect.Reading
 		if out.Reading != nil {
@@ -100,6 +105,7 @@ func (a *app) detect(ctx context.Context) {
 		a.mu.Unlock()
 		a.link.SetView(out.View)
 
+		// A UID read from the screen matters only when none is typed in Settings, which wins.
 		if out.UID != lastUID {
 			lastUID = out.UID
 			if a.settings().UID == "" {
@@ -107,6 +113,7 @@ func (a *app) detect(ctx context.Context) {
 				a.applyLink()
 			}
 		}
+		// The weapons are saved as the next session's hint, which says which slot each goes in.
 		if arts := eng.Arts(); arts != lastArts {
 			lastArts = arts
 			log.Printf("weapons: A %q, B %q", arts[0], arts[1])
@@ -122,6 +129,7 @@ func (a *app) record(rec *recorder.Recorder, in engine.Input, out engine.Output,
 	if in.Cluster == nil {
 		return
 	}
+	// Where the crop sat in the client area, so a recording replays through the same layout positions.
 	meta := recorder.Meta{At: in.At, ClientW: game.ClientW, ClientH: game.ClientH, CropX: -in.Cluster.X, CropY: -in.Cluster.Y,
 		Layout: out.Layout}
 	for _, w := range out.View.Weapons {

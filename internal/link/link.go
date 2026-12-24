@@ -1,5 +1,6 @@
-// Package link is the client's connection to zzz-server: hello, the member's state on change and as a heartbeat,
-// the commander view's roster, pings, and reconnecting forever. It never blocks detection: the newest state wins.
+// Package link is the client's connection to the guild's server: hello, the member's state on change and as a
+// heartbeat, the commander view's roster, pings, and reconnecting forever. It never blocks detection: the newest
+// state wins.
 package link
 
 import (
@@ -19,14 +20,17 @@ import (
 
 const (
 	dialTimeout  = 10 * time.Second
-	helloWait    = 5 * time.Second
+	helloWait    = 5 * time.Second // for the welcome after hello
 	writeTimeout = 5 * time.Second
-	pingEvery    = 10 * time.Second
-	pongWait     = 5 * time.Second
-	heartbeat    = 5 * time.Second
-	minSendGap   = 500 * time.Millisecond // at most 2 states a second; the newest wins
-	tickEvery    = 100 * time.Millisecond
-	fullRetry    = 30 * time.Second
+	// A ping every 10 s, answered within 5 s, finds a dead connection (a sleeping PC, a dropped Wi-Fi) that TCP
+	// alone would take minutes to notice.
+	pingEvery = 10 * time.Second
+	pongWait  = 5 * time.Second
+	// The state goes out every 5 s even unchanged: the server marks a member offline after 20 s of silence.
+	heartbeat  = 5 * time.Second
+	minSendGap = 500 * time.Millisecond // at most 2 states a second; the newest wins
+	tickEvery  = 100 * time.Millisecond // how often the session looks for a newer state to send
+	fullRetry  = 30 * time.Second       // after the server said it is full
 )
 
 // Config is what the member set. A link with no URL, name or UID waits.
@@ -58,19 +62,21 @@ type Roster struct {
 
 // Link runs in its own goroutines; its methods are safe to call from any goroutine.
 type Link struct {
-	mu      sync.Mutex
-	cfg     Config
+	mu  sync.Mutex // guards every field below but wake
+	cfg Config
+	// cfgGen counts config changes: a session started under an older count closes and reconnects with the new one.
 	cfgGen  int
 	view    track.View
-	viewSet bool
+	viewSet bool // false until the first view: nothing is sent before it
 	watch   bool
 	status  Status
-	members map[string]protocol.MemberView
+	members map[string]protocol.MemberView // by member id
 	casts   []protocol.CastView
 	offset  time.Duration
 	you     string
 	gotRost bool
-	wake    chan struct{}
+	// wake nudges the running session or wait; it holds one nudge, so nudges never block and pile up into one.
+	wake chan struct{}
 }
 
 // New makes a link; Run starts it.
@@ -89,7 +95,8 @@ func (l *Link) SetConfig(c Config) {
 	l.poke()
 }
 
-// SetView gives the member's newest state.
+// SetView gives the member's newest state. It never blocks: the session picks it up on its next tick and only the
+// newest view is kept.
 func (l *Link) SetView(v track.View) {
 	l.mu.Lock()
 	l.view, l.viewSet = v, true
@@ -126,6 +133,7 @@ func (l *Link) Roster() Roster {
 	return r
 }
 
+// poke wakes the session or wait loop without blocking; one waiting nudge is enough.
 func (l *Link) poke() {
 	select {
 	case l.wake <- struct{}{}:
@@ -133,6 +141,7 @@ func (l *Link) poke() {
 	}
 }
 
+// setStatus changes the status, and Since only when something in it changes.
 func (l *Link) setStatus(online bool, text string, refused bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -161,9 +170,12 @@ func (l *Link) Run(ctx context.Context) {
 		changed := l.cfgGen != gen
 		l.mu.Unlock()
 		if changed {
+			// New settings: connect with them at once.
 			attempt = 0
 			continue
 		}
+		// The backoff starts over only after a connection the server welcomed, so a server that takes connections but
+		// never welcomes them is still retried slowly.
 		if connected {
 			attempt = 0
 		}
@@ -181,6 +193,7 @@ func (l *Link) Run(ctx context.Context) {
 			l.setStatus(false, "the server is full, retrying", false)
 			wait = fullRetry
 		case errors.As(err, &ce) && ce.Code == websocket.StatusGoingAway:
+			// The server closes everyone with 1001 when it stops; it is usually back within seconds.
 			l.setStatus(false, "the server is restarting", false)
 			wait = time.Second
 		case connected:
@@ -202,6 +215,7 @@ func refuses(code websocket.StatusCode) bool {
 	return false
 }
 
+// missing says what the member still has to set before zzz can connect, or "" when nothing is missing.
 func missing(c Config) string {
 	switch {
 	case c.URL == "":
@@ -239,6 +253,8 @@ func (l *Link) waitChange(ctx context.Context, gen int, d time.Duration) {
 	}
 }
 
+// backoff is the wait before the next attempt: 1, 2 and 4 s, then 5 s ±20%. The randomness spreads a guild's
+// reconnects after a server restart, so 30 clients don't all knock at the same instant.
 func backoff(attempt int) time.Duration {
 	if attempt < 3 {
 		return time.Second << attempt
@@ -265,6 +281,8 @@ func (l *Link) session(ctx context.Context, cfg Config, gen int) (bool, error) {
 	defer conn.CloseNow()
 	conn.SetReadLimit(protocol.MaxServerMessage)
 
+	// Reading runs in its own goroutine for the whole session: the library handles pongs and close frames only
+	// while a Read is waiting, so Ping and Close need it. The loop below gets the messages through msgs.
 	msgs := make(chan []byte, 64)
 	readErr := make(chan error, 1)
 	go func() {
@@ -303,9 +321,13 @@ func (l *Link) session(ctx context.Context, cfg Config, gen int) (bool, error) {
 	log.Print("link: online")
 	l.setStatus(true, "online", false)
 
+	// Each session starts from nothing, as the server may have restarted: the first state goes out at once, and
+	// watch again if it is on.
 	var lastView track.View
 	var lastSent, lastPing time.Time
 	sentOnce, watching := false, false
+	// A ping waits for its pong, so it runs in a goroutine and reports here. With a ping every 10 s and 5 s to
+	// answer, only one is ever in flight, and the buffer of 1 lets it finish after the session ended.
 	pongs := make(chan error, 1)
 	tick := time.NewTicker(tickEvery)
 	defer tick.Stop()
@@ -391,7 +413,10 @@ func (l *Link) receive(data []byte) {
 	case protocol.TCast:
 		var c protocol.Cast
 		if json.Unmarshal(data, &c) == nil {
+			// Kept like the server's feed, by time and the newest 6, so a later roster doesn't change what's shown.
+			// A cast reported late (after a reconnect) can be older than ones already here.
 			l.casts = append(l.casts, c.Cast)
+			sort.SliceStable(l.casts, func(i, j int) bool { return l.casts[i].At < l.casts[j].At })
 			if len(l.casts) > 6 {
 				l.casts = l.casts[len(l.casts)-6:]
 			}
@@ -404,6 +429,7 @@ func (l *Link) receive(data []byte) {
 	}
 }
 
+// write sends one message as a JSON text frame; a write that takes over 5 s means the connection is dead.
 func write(ctx context.Context, conn *websocket.Conn, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {

@@ -3,7 +3,7 @@
 # zzz is plain Go with no cgo, so a Linux runner cross-compiles the Windows exe.
 # - Pull requests only check and build, and keep the exe as a workflow artifact.
 # - Pushes to main (or a manual run) also publish a release tagged v1.0.<run number>. The tag is also the Go module
-#   version zzz-server pins to import protocol/.
+#   version the server pins to import protocol/.
 # - Releases are marked pre-release while the client is in development, so none is "Latest" yet.
 #
 # There are no unit tests, by the owner's choice; the replay step checks detection against the committed crops.

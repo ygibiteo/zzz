@@ -5,7 +5,7 @@ dist/
 *.test
 *.out
 
-# Local multi-repo work with zzz-server
+# Local multi-module work with the server
 go.work
 go.work.sum
 

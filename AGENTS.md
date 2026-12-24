@@ -1,19 +1,18 @@
 # zzz - Agent Guide
 
 Read this before changing anything. zzz reads the Where Winds Meet skill cluster and shares each member's Guild
-War skills with the guild's zzz-server (a private repo, `ygibiteo/zzz-server`, which imports `protocol/` from here).
-Every behavior, rule and threshold is described in [docs/zzz.md](docs/zzz.md): **update it in the same commit as
+War skills with the guild's server, which imports `protocol/` from here. Every behavior, rule and threshold is described in [docs/zzz.md](docs/zzz.md): **update it in the same commit as
 any behavior change.**
 
 ## Layout
 
-- `protocol/` - messages between client and server. Standard library only: the private server imports it. Change it
-  here first, release, then move zzz-server to that tag.
+- `protocol/` - messages between client and server. Standard library only, so the server imports it without the
+  client's dependencies. Change it here first and release; the server then moves to that tag.
 - `internal/detect/` - layouts, icon signatures, the state reader, the digit and UID readers, the martial art
   decision (`Identify`, and `Compare` for keeping the weapon in hand), and the per-frame `Reader`.
 - `internal/track/` - the runtime rules: counted frames, swaps, countdowns, guild skill states and timers.
 - `internal/engine/` - frames to the tracker's view: layout choice, the UID, the regions to capture.
-- `internal/link/` - the WebSocket connection to zzz-server.
+- `internal/link/` - the WebSocket connection to the server.
 - `internal/overlay/` - draws the chip, the commander view and the debug boxes into images.
 - `internal/settings/`, `internal/hotkey/`, `internal/recorder/`, `internal/applog/` - settings and their local
   page, hotkey matching, recordings and snapshots, the log.
@@ -28,6 +27,8 @@ Everything except `internal/win` and `cmd/zzz`'s `*_windows.go` is plain Go and 
 
 ## Rules that are easy to break
 
+- **The server is private.** Never name or link its repository here, in code, docs, commit messages or releases:
+  it's "the server".
 - **Never commit a full screenshot or anything that shows a UID.** `testdata/` holds crops of the skill cluster
   only. `digits.json` is built locally from a UID line passed on the command line and never saved; it keeps only
   averaged character shapes. The recorder saves cluster crops only, never the UID strip. Never log a UID or a
@@ -67,4 +68,15 @@ No unit tests, by the owner's choice; the replay check guards detection and the 
 - After changing the manifest or icon: `cd cmd/zzz && go run github.com/tc-hib/go-winres@v0.3.3 make --in
   ../../winres/winres.json --arch amd64` (the icon PNGs come from `go run ./cmd/preview -icon winres/icon.png`).
 
-Comments explain the why, in plain English.
+## Commits
+
+- **No co-author trailers.** Commits are the owner's alone: no `Co-authored-by:` or `Made-with:` lines. Cursor's
+  agent adds `Co-authored-by: … <cursoragent@cursor.com>` to every `git commit` while its Commit Attribution setting
+  is on, so check `git log -1 --format=%B` after committing and amend it away before pushing.
+
+## Comments
+
+Comments explain the why, in plain English, for a reader who knows Go but not this code. Every package, type and
+function that isn't obvious says what it's for; tricky steps (thresholds, ordering, concurrency, Windows quirks)
+say why they're done that way. Don't restate the code, and don't describe history ("now", "used to"): that
+belongs in the commit message.

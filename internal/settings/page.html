@@ -15,6 +15,7 @@
   label { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: center; margin: 8px 0; }
   label > span { color: var(--dim); }
   input[type=text], input[type=password], input[type=number], select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); min-width: 0; }
+  /* 202px is the label column (190px) plus its gap (12px), so hints and button rows line up under the inputs. */
   .hint { color: var(--dim); font-size: 12px; margin: 2px 0 0 202px; }
   .warn { color: var(--warn); }
   .ok { color: var(--ok); }
@@ -88,6 +89,8 @@
   </form>
 </main>
 <script>
+// The token comes in the URL zzz opened. Every API call sends it back in a header, which another site's page can't
+// add to a request it makes the browser send here. A failed call throws zzz's answer, a problem in words.
 const token = new URLSearchParams(location.search).get("t") || "";
 const api = (path, body) => fetch(path, {
   method: body === undefined ? "GET" : "POST",
@@ -97,9 +100,12 @@ const api = (path, body) => fetch(path, {
 
 const $ = id => document.getElementById(id);
 for (let i = 1; i <= 8; i++) $("squad").add(new Option(String(i), String(i)));
+// current: the settings last loaded. password: undefined keeps the stored one, "" removes it, anything else replaces
+// it. dirty: the member has changed the form, so refreshes stop filling it in and can't wipe the changes.
 let current = null, password = undefined, dirty = false;
 document.querySelectorAll("#form input, #form select").forEach(el => el.addEventListener("input", () => { dirty = true; }));
-$("password").addEventListener("input", () => { password = $("password").value; });
+// A field emptied by hand keeps the stored password; only "Remove it" removes it.
+$("password").addEventListener("input", () => { password = $("password").value || undefined; });
 $("clearPassword").onclick = e => { e.preventDefault(); password = ""; $("password").value = ""; $("password").placeholder = "will be removed"; dirty = true; };
 
 const fields = ["serverAddress", "name", "uid", "hotkeyCommander", "hotkeyNextView", "hotkeyMove", "hotkeySnapshot"];
@@ -127,7 +133,7 @@ function show(view) {
   }));
   $("connectUrl").textContent = st.connectUrl ? "Connects to " + st.connectUrl + (st.insecure ? " — unencrypted outside your network: ask your host for a wss:// address" : "") : "";
   $("connectUrl").className = "hint" + (st.insecure ? " warn" : "");
-  if (!password) $("password").placeholder = view.passwordSet ? "unchanged" : "none";
+  if (password === undefined) $("password").placeholder = view.passwordSet ? "unchanged" : "none";
 }
 
 async function refresh() {
@@ -140,11 +146,15 @@ async function refresh() {
 
 document.querySelectorAll(".key").forEach(el => {
   el.addEventListener("keydown", e => {
+    // The key is recorded, not acted on: F5 or Tab mustn't reload the page or move the focus.
     e.preventDefault();
+    // A modifier alone isn't a hotkey: wait for the key it is held with.
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
-    // e.code names keys the way zzz does once the prefixes are gone: KeyA -> A, ArrowUp -> Up, NumpadAdd -> Add.
-    let key = e.code.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Arrow/, "")
-      .replace(/^Numpad(\d)$/, "NumPad$1").replace(/^Numpad(?=[A-Z])/, "");
+    // A letter goes by the character typed: Windows names a letter key by the keyboard layout's letter (AZERTY's A
+    // sits where QWERTY has Q). Other keys go by e.code, which names them the way zzz does once the prefixes are
+    // gone: Digit1 -> 1, ArrowUp -> Up, NumpadAdd -> Add.
+    let key = /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : e.code.replace(/^Key/, "").replace(/^Digit/, "")
+      .replace(/^Arrow/, "").replace(/^Numpad(\d)$/, "NumPad$1").replace(/^Numpad(?=[A-Z])/, "");
     const parts = [];
     if (e.ctrlKey) parts.push("Ctrl"); if (e.altKey) parts.push("Alt"); if (e.shiftKey) parts.push("Shift"); if (e.metaKey) parts.push("Win");
     el.value = parts.concat(key).join("+"); dirty = true;
@@ -158,6 +168,7 @@ document.querySelectorAll("[data-action]").forEach(b => b.onclick = async () => 
 
 $("form").onsubmit = async e => {
   e.preventDefault();
+  // Fields the form doesn't show pass through from the last load; zzz takes only the page's own fields anyway.
   const s = Object.assign({}, current);
   fields.forEach(f => s[f] = $(f).value.trim());
   checks.forEach(f => s[f] = $(f).checked);
@@ -170,6 +181,7 @@ $("form").onsubmit = async e => {
   } catch (err) { $("message").textContent = err.message; $("message").className = "warn"; }
 };
 
+// The status follows zzz live; the fields only until the member starts editing.
 refresh();
 setInterval(refresh, 1000);
 </script>

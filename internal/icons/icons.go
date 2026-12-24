@@ -22,20 +22,21 @@ var martialArtsJSON []byte
 
 // LookJSON is one look as stored: its 24×24 signature quantized to bytes and base64-encoded.
 type LookJSON struct {
-	Art    string `json:"art"`
-	Slot   string `json:"slot"`
-	Kind   string `json:"kind"`
-	Source string `json:"source"`
-	Mean   string `json:"mean"`
+	Art    string `json:"art"`    // the martial art id, as in martial-arts.json
+	Slot   string `json:"slot"`   // "q" or "special"
+	Kind   string `json:"kind"`   // "lit" or "inactive"
+	Source string `json:"source"` // the capture it was taken from, in testdata/captures.json
+	Mean   string `json:"mean"`   // each cell's brightness, 0–1 as a byte; looks compare by brightness alone
 }
 
 // LibraryFile is library.json.
 type LibraryFile struct {
-	Grid  int        `json:"grid"`
+	Grid  int        `json:"grid"` // the signature's grid size, so a library made for another size is refused
 	Looks []LookJSON `json:"looks"`
 }
 
-// EncodeLibrary turns looks into library.json.
+// EncodeLibrary turns looks into library.json. The output is the same for the same looks, byte for byte: the replay
+// check compares it with the built-in file to find a stale library.
 func EncodeLibrary(looks []detect.Look) ([]byte, error) {
 	f := LibraryFile{Grid: detect.Grid}
 	for _, lk := range looks {
@@ -49,7 +50,7 @@ func EncodeLibrary(looks []detect.Look) ([]byte, error) {
 	return append(out, '\n'), err
 }
 
-// DecodeLibrary reads library.json.
+// DecodeLibrary reads library.json. A look's errors name its art, slot and source, so a bad entry can be found.
 func DecodeLibrary(data []byte) ([]detect.Look, error) {
 	var f LibraryFile
 	if err := json.Unmarshal(data, &f); err != nil {
@@ -73,7 +74,7 @@ func DecodeLibrary(data []byte) ([]detect.Look, error) {
 	return looks, nil
 }
 
-// Library is the built-in library of looks.
+// Library is the built-in library of looks. It decodes the file each time, so callers keep the result.
 func Library() (*detect.Library, error) {
 	looks, err := DecodeLibrary(libraryJSON)
 	if err != nil {
@@ -82,10 +83,11 @@ func Library() (*detect.Library, error) {
 	return detect.NewLibrary(looks), nil
 }
 
-// LibraryJSON is the built-in library.json, for checking that it is up to date.
+// LibraryJSON is the built-in library.json, for checking that it is up to date. Callers must not change it.
 func LibraryJSON() []byte { return libraryJSON }
 
-// Digits is the HUD font: 0–9, plus "I" and "D" from the UID line.
+// Digits is the HUD font: 0–9, plus "I" and "D" from the UID line. Only averaged shapes are stored: no UID can be
+// read back from them.
 func Digits() ([]detect.GlyphTemplate, error) {
 	var out []detect.GlyphTemplate
 	if err := json.Unmarshal(digitsJSON, &out); err != nil {
@@ -96,12 +98,12 @@ func Digits() ([]detect.GlyphTemplate, error) {
 
 // MartialArt is one of the game's martial arts and what its Guild War skill does.
 type MartialArt struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
+	ID       string `json:"id"`       // as in library.json and on the wire, e.g. "nameless-sword"
+	Name     string `json:"name"`     // shown to members
 	Category string `json:"category"` // Protect, Heal, Anti-heal, Control, Damage or Move
 }
 
-// MartialArts lists every martial art.
+// MartialArts lists every martial art. A new one goes in martial-arts.json by hand, with its category.
 func MartialArts() ([]MartialArt, error) {
 	var out []MartialArt
 	if err := json.Unmarshal(martialArtsJSON, &out); err != nil {

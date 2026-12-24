@@ -1,14 +1,14 @@
 # zzz: how it works
 
 The reference for zzz, the Windows client: what it reads, every rule and threshold, every scenario, and where each
-lives in the code. The private server has its own (`ygibiteo/zzz-server`, `docs/zzz-server.md`). **Update this file in
-the same commit as any behavior change.**
+lives in the code. The server is documented with its own code. **Update this file in the same commit as any behavior
+change.**
 
 ## 1. What zzz is
 
 zzz reads the Where Winds Meet HUD's skill cluster on the member's PC: which two martial arts the member carries
 (Q and Special icons), which weapon is in hand, and the state and time left of each weapon's Guild War skill (the
-orange "EX" diamond). It sends that state to the guild's zzz-server and, with the commander view on, shows every
+orange "EX" diamond). It sends that state to the guild's server and, with the commander view on, shows every
 member's. It only reads the screen: no game memory, no injection, no input, no gameplay keys.
 
 Each martial art has one Guild War skill, so knowing the martial art in hand says which guild skill it is.
@@ -98,7 +98,7 @@ How an icon is compared with a martial art's looks:
 | Ready | lit looks, all cells | 1 |
 | None | lit looks, all cells | 0.6 |
 | Cooling, at most half covered | lit looks, the uncovered cells minus the number's | share of cells used |
-| Unavailable | inactive looks as they are (0.8); lit looks inverted (0.6) | |
+| Unavailable | inactive looks as they are; lit looks inverted | 0.8 when the martial art has an inactive look in that slot, else 0.6 |
 
 Martial art c is accepted when (1) one of its icons matches its own look at 0.8 or more, (2) every comparable icon
 agrees: c's family score there is 0.6 or more, (3) every other martial art is ruled out by some icon: c's family
@@ -234,6 +234,10 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
   cluster in both display modes.
 - **Hotkeys.** Raw Input (`RIDEV_INPUTSINK`) on a hidden window, matched with exact modifiers
   (`internal/hotkey`); `RegisterHotKey` doesn't fire while the game is in front. The keys also reach the game.
+  Before each press is matched, modifiers Windows says are up are let go: their release is lost when another
+  desktop takes the keyboard (Ctrl+Alt+Del, a UAC prompt, the lock screen), and a modifier stuck "held" would block
+  every hotkey. The settings page records a letter by the layout's letter (as Windows names it) and other keys by
+  position.
 - **Threads.** The UI thread owns the windows; the detection, overlay and hotkey workers run apart and are restarted
   after a crash (the hotkey worker rebuilds its hotkeys from settings each time); the tray runs on the main thread.
   Capture never waits for detection; detection never waits for the network (the link keeps only the newest state).
@@ -294,7 +298,7 @@ Sizes are designed for 1440 px and scaled by client height × the size setting; 
 | Setting | Default | Range |
 |---|---|---|
 | Server address | empty (the page opens on first run) | see §9 |
-| Password | none | encrypted with DPAPI; can't be decrypted on another account (type it again) |
+| Password | none | encrypted with DPAPI; can't be decrypted on another account (type it again); an empty field keeps it, "Remove it" removes it |
 | Name | empty, required | 1–24 characters |
 | Squad | none | 1–8 |
 | UID | read from the screen | 8–12 digits, only if reading fails |
@@ -325,7 +329,8 @@ rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites ca
   `martial-arts.json` with their category.
 - `gofmt -l .`, `GOOS=windows go vet ./...`, `GOOS=linux go vet ./...` (CI). No unit tests, by the owner's choice.
 - **Releases:** every push to main builds `zzz.exe` on Linux (no cgo), checks, and publishes `v1.0.<run>` with
-  `SHA256SUMS.txt`, as pre-releases while zzz is tested. The tag is the module version zzz-server imports.
+  `SHA256SUMS.txt`, as pre-releases while zzz is tested. The tag is the module version the server imports
+  `protocol/` at.
 
 ## 14. Decisions and why
 
@@ -334,7 +339,7 @@ rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites ca
 - **Waiting over guessing:** whenever zzz can't tell, readings wait; they can be late, never on the wrong weapon.
 - **Countdowns from casts zzz saw, not number jumps:** a jump also happens on a misread.
 - **Region crops and cached readings** keep a frame under 1 ms next to the game.
-- **Raw Input and administrator rights**, as TwoTone: the only way hotkeys work with the elevated game in front.
+- **Raw Input and administrator rights**: the only way hotkeys work with the elevated game in front.
 - **The server decides "offline"**, since it forwards changes, not heartbeats.
 - **Guild War only from the guild skill's own face**, measured against everything else that shows on that spot.
 

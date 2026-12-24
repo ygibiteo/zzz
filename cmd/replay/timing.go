@@ -26,6 +26,8 @@ func measure(dir string) error {
 	if err != nil {
 		return err
 	}
+	// 4K Advanced crops of a known martial art: the most pixels per icon, so the costliest frames, and a weapon to
+	// compare against.
 	var frames []detect.Frame
 	var arts []string
 	for _, c := range caps {
@@ -46,6 +48,7 @@ func measure(dir string) error {
 	// cost runs step once per frame, rounds times, and returns the time and bytes allocated per call.
 	cost := func(rounds int, step func(i int)) (time.Duration, uint64) {
 		var before, after runtime.MemStats
+		// Collect the earlier steps' garbage now, not on this step's time.
 		runtime.GC()
 		runtime.ReadMemStats(&before)
 		start := time.Now()
@@ -60,6 +63,8 @@ func measure(dir string) error {
 		return elapsed / time.Duration(n), (after.TotalAlloc - before.TotalAlloc) / n
 	}
 
+	// A first Read fills each reader's cache; the same frame again is then the cheap every-frame path. Cheaper steps
+	// run more rounds, for a steadier average.
 	readers := make([]*detect.Reader, len(frames))
 	for i := range frames {
 		readers[i] = detect.NewReader(l, digits)
@@ -68,6 +73,7 @@ func measure(dir string) error {
 	now := time.Now()
 	steady, steadyB := cost(20, func(i int) { readers[i].Read(frames[i], now) })
 
+	// Reset makes Read read both icons again, as after a swap or a cast.
 	reread, rereadB := cost(5, func(i int) {
 		readers[i].Reset()
 		readers[i].Read(frames[i], now)
@@ -78,6 +84,8 @@ func measure(dir string) error {
 	for i := range frames {
 		readings[i] = readers[i].Read(frames[i], now)
 	}
+	// The tracker's keep rule: each icon against the weapon in hand and the other weapon, which the next crop's
+	// martial art stands in for.
 	keep, keepB := cost(5, func(i int) {
 		other := arts[(i+1)%len(arts)]
 		for _, slot := range []string{detect.SlotQ, detect.SlotSpecial} {
@@ -89,6 +97,7 @@ func measure(dir string) error {
 			lib.Compare(ic, slot, other)
 		}
 	})
+	// The full rule, over every martial art: what runs once a second while the icons match neither weapon.
 	full, fullB := cost(2, func(i int) { lib.Identify(readings[i].Icons(), nil) })
 
 	fmt.Printf("Per-frame path on %d 4K crops, one core:\n", len(frames))
@@ -100,6 +109,7 @@ func measure(dir string) error {
 	avg := steady + (reread+keep)*2/10
 	avgB := steadyB + (rereadB+keepB)*2/10
 	fmt.Printf("  average frame while cooling                              %8v %8d B   (budget 1ms, 50000 B)\n", avg, avgB)
+	// Icons that match neither weapon add the full rule once a second (1 of 10 frames).
 	worst := avg + full/10
 	worstB := avgB + fullB/10
 	fmt.Printf("  average frame while icons match neither weapon           %8v %8d B\n", worst, worstB)

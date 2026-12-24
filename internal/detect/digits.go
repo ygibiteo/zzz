@@ -13,9 +13,9 @@ const GlyphW, GlyphH = 12, 20
 
 // Glyph is one character found on screen.
 type Glyph struct {
-	box    box // image coordinates
-	grid   [GlyphW * GlyphH]float32
-	aspect float64 // width / height of the bounding box
+	box    box                      // image coordinates
+	grid   [GlyphW * GlyphH]float32 // whiteness, zero-mean and unit-length (see glyphGrid)
+	aspect float64                  // width / height of the bounding box
 }
 
 // Height is the glyph's height in pixels.
@@ -24,17 +24,18 @@ func (g Glyph) Height() int { return g.box.Y1 - g.box.Y0 + 1 }
 // GlyphTemplate is one character of the HUD's font. The UID and the cooldown numbers share the font, so one set
 // reads both.
 type GlyphTemplate struct {
-	R      string                   `json:"r"`
-	Grid   [GlyphW * GlyphH]float32 `json:"grid"`
-	Aspect float64                  `json:"aspect"`
+	R      string                   `json:"r"`      // the character: 0–9, or the I and D of the UID line's "ID"
+	Grid   [GlyphW * GlyphH]float32 `json:"grid"`   // averaged, zero-mean and unit-length
+	Aspect float64                  `json:"aspect"` // average width / height
 }
 
+// contrastMap tells the HUD's text pixels from the background in a rectangle of the image.
 // The HUD's text is thin, slightly see-through white drawn over the live game, so no fixed brightness works: it
 // peaks at 0.80 at 1440p and sits on tan ground or bluish stones. A text pixel is one clearly brighter than its
 // surroundings (local contrast) and nearly colorless.
 type contrastMap struct {
-	x0, y0, w, h int
-	v, mean      []float32
+	x0, y0, w, h int       // the rectangle, in image pixels
+	v, mean      []float32 // brightness and its local mean, row-major over the rectangle
 	// onDark is for cooldown numbers: white drawn over the cooldown's own dark layer, where plain near-white works
 	// and local contrast would split a digit that crosses the layer's edge.
 	onDark bool
@@ -87,11 +88,14 @@ func newContrastMap(img *image.RGBA, x0, y0, w, h, win int, sc *glyphScratch) *c
 	return m
 }
 
+// contrast is how much brighter the pixel at (x, y) is than its surroundings. (x, y) must be inside the rectangle.
 func (m *contrastMap) contrast(x, y int) float64 {
 	i := (y-m.y0)*m.w + (x - m.x0)
 	return float64(m.v[i] - m.mean[i])
 }
 
+// isText is the hard test that finds the glyphs: near-white on a cooldown's dark layer, otherwise clearly brighter
+// than the surroundings and nearly colorless.
 func (m *contrastMap) isText(img *image.RGBA, x, y int) bool {
 	if m.onDark {
 		return brightness(img, x, y) >= 0.8 && saturation(img, x, y) <= 0.15
@@ -113,8 +117,8 @@ func (m *contrastMap) whiteness(img *image.RGBA, x, y int) float64 {
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
 // Glyphs finds text glyphs in the rectangle, left to right, and the text height. onDark is for cooldown numbers.
-// Pieces of one glyph that the threshold split apart are merged when they share most of their columns; blobs much
-// shorter than the text (a colon's dots, specks) are dropped.
+// Pieces of one glyph that the threshold split apart are merged when they share at least half of the narrower
+// piece's columns and touch vertically; blobs much shorter than the text (a colon's dots, specks) are dropped.
 func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) {
 	x0, y0, w, h := r.Min.X, r.Min.Y, r.Dx(), r.Dy()
 	if w <= 0 || h <= 0 {
@@ -136,6 +140,7 @@ func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) 
 	sc.seen = grow(sc.seen, w*h)
 	var comps []box
 	for _, c := range components(mask, w, h, true, sc.seen, &sc.stack) {
+		// Blobs of one or two pixels are noise.
 		if c.N >= 3 {
 			comps = append(comps, c)
 		}
@@ -159,6 +164,8 @@ func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) 
 		merged = append(merged, c)
 	}
 
+	// The text height is the median height of the blobs at least 40% as tall as the tallest, so dots and specks
+	// don't pull it down.
 	tallest := 0
 	for _, c := range merged {
 		tallest = max(tallest, c.Y1-c.Y0+1)
@@ -175,6 +182,7 @@ func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) 
 	sort.Ints(heights)
 	textHeight := float64(heights[len(heights)/2])
 
+	// Characters are about the text's height: this drops a colon's dots, specks and anything much taller.
 	var out []Glyph
 	for _, c := range merged {
 		ch := float64(c.Y1 - c.Y0 + 1)
@@ -210,6 +218,7 @@ func glyphGrid(img *image.RGBA, c box, cm *contrastMap) (g [GlyphW * GlyphH]floa
 	return g
 }
 
+// normalize makes v zero-mean (mean is v's mean) and unit-length, so the dot product of two grids is their NCC.
 func normalize(v []float32, mean float64) {
 	var norm float64
 	for i := range v {
@@ -226,7 +235,7 @@ func normalize(v []float32, mean float64) {
 }
 
 // BuildTemplates averages the glyphs of a line whose text is known, one template per character. labels has one
-// character per glyph.
+// character per glyph. The templates keep only averaged shapes, so the line (a UID) can't be read back from them.
 func BuildTemplates(glyphs []Glyph, labels string) []GlyphTemplate {
 	sums := map[string]*[GlyphW * GlyphH]float64{}
 	aspects := map[string]float64{}
@@ -281,7 +290,8 @@ func classify(g Glyph, templates []GlyphTemplate) (string, float64, float64) {
 }
 
 // ReadLine classifies every glyph and puts a space where the gap is wider than 60% of the text height (digits sit
-// about a third of the height apart, words about a full height). It also returns each glyph's score.
+// about a third of the height apart, words about a full height). It also returns each glyph's score: one per glyph,
+// none for the spaces.
 func ReadLine(glyphs []Glyph, textHeight float64, templates []GlyphTemplate) (string, []float64) {
 	var b strings.Builder
 	var scores []float64
@@ -298,29 +308,27 @@ func ReadLine(glyphs []Glyph, textHeight float64, templates []GlyphTemplate) (st
 
 // readNumber reads the cooldown number on an icon: white glyphs across the middle (wide enough for two digits),
 // not the corners, where charge badges sit. Every glyph must look like a digit, or there is no number.
-func readNumber(img *image.RGBA, d Diamond, digits []GlyphTemplate) (string, float64) {
+func readNumber(img *image.RGBA, d Diamond, digits []GlyphTemplate) string {
 	if len(digits) == 0 {
-		return "", 0
+		return ""
 	}
 	r := image.Rect(int(d.CX-0.6*d.Half), int(d.CY-0.6*d.Half), int(d.CX+0.6*d.Half), int(d.CY+0.6*d.Half))
 	gl, _ := Glyphs(img, r, true)
-	number, worst := "", 1.0
+	number := ""
 	for _, g := range gl {
+		// Only glyphs of a cooldown number's size count; others are something else on the icon.
 		h := float64(g.Height())
 		if h < 0.3*d.Half || h > 0.95*d.Half {
 			continue
 		}
+		// One doubtful glyph voids the number: no number is safer than a wrong one.
 		ch, score, _ := classify(g, digits)
 		if ch < "0" || ch > "9" || len(ch) != 1 || score < 0.55 {
-			return "", 0
+			return ""
 		}
 		number += ch
-		worst = min(worst, score)
 	}
-	if number == "" {
-		return "", 0
-	}
-	return number, worst
+	return number
 }
 
 // CooldownGlyph is the tallest glyph in the middle of an icon: its cooldown number when it has one digit. The

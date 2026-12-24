@@ -44,6 +44,7 @@ func (a *app) render(ctx context.Context) {
 		}
 		scale := overlay.Scale(game.ClientH, s.Size)
 		opacity := float64(s.Opacity) / 100
+		// at turns a saved position (shares of the client area) into screen pixels, so overlays follow the window.
 		at := func(p settings.Point) (int, int) {
 			return game.ClientX + int(p.X*float64(game.ClientW)), game.ClientY + int(p.Y*float64(game.ClientH))
 		}
@@ -63,15 +64,19 @@ func (a *app) render(ctx context.Context) {
 		if commanderOn || moving {
 			r := a.link.Roster()
 			x, y := at(s.Commander)
+			// MaxH stops the list at 95% of the game's height, whatever the guild's size; the rest is cut. A view
+			// dragged that low still gets a fifth of the height, so it stays visible and can be dragged back.
 			in := overlay.CommanderInput{Members: r.Members, Casts: r.Casts, Offset: r.Offset, Now: now, View: view,
 				Online: st.Online, Link: st.Text, Received: r.Received,
 				Hint: s.HotkeyCommander + " hide · " + s.HotkeyNextView + " view",
-				MaxH: game.ClientY + game.ClientH*95/100 - y}
+				MaxH: max(game.ClientH/5, game.ClientY+game.ClientH*95/100-y)}
 			a.commander.Show(swapped(overlay.Commander(in, a.arts, scale, opacity)), x, y)
 		} else {
 			a.commander.Hide()
 		}
 
+		// The debug boxes cover the crop zzz reads, drawn at the crop's own place on screen; nothing until a first
+		// crop is taken.
 		if s.DebugBoxes && region != (engine.Region{}) {
 			x0, y0, x1, y1 := engine.CropRect(region, game.ClientW, game.ClientH)
 			var lines []string
@@ -95,6 +100,7 @@ func (a *app) render(ctx context.Context) {
 	}
 }
 
+// layoutOf is the layout to draw the debug boxes for: Advanced while none is known.
 func layoutOf(name string) detect.Layout {
 	if l, ok := detect.LayoutByName(name); ok {
 		return l
@@ -102,7 +108,8 @@ func layoutOf(name string) detect.Layout {
 	return detect.Advanced
 }
 
-// swapped turns an overlay drawing into the BGRA a layered window takes.
+// swapped turns an overlay drawing into the BGRA a layered window takes, in place: each drawing is new, so nothing
+// else holds it.
 func swapped(img *image.RGBA) *image.RGBA {
 	overlay.Swap(img)
 	return img
@@ -117,6 +124,7 @@ func (a *app) onMoved(o *win.Overlay, x, y int) {
 		return
 	}
 	p := settings.Point{X: float64(x-game.ClientX) / float64(game.ClientW), Y: float64(y-game.ClientY) / float64(game.ClientH)}
+	// The debug boxes are never movable: they sit on the crop they show.
 	if o != a.chip && o != a.commander {
 		return
 	}

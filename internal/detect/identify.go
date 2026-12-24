@@ -7,12 +7,13 @@ import (
 )
 
 // Slots that identify a martial art. Light, Heavy and TAB follow the weapon type or the off-hand weapon, so they
-// can't.
+// can't. They are Look.Slot and the keys of the icon maps Identify takes.
 const (
 	SlotQ       = "q"
 	SlotSpecial = "special"
 )
 
+// identitySlots is the order the library walks the slots in.
 var identitySlots = []string{SlotQ, SlotSpecial}
 
 // LookKind tells how a look is compared.
@@ -25,8 +26,8 @@ const (
 
 // Look is one way one martial art's Q or Special icon can appear, taken from one capture.
 type Look struct {
-	Art    string
-	Slot   string
+	Art    string // a martial art id, as in martial-arts.json
+	Slot   string // SlotQ or SlotSpecial
 	Kind   LookKind
 	Source string // the capture it came from
 	Cells  Cells  // only Mean is used
@@ -36,10 +37,11 @@ type Look struct {
 // Library holds every look and, per slot, which martial arts look alike there.
 type Library struct {
 	looks map[string]map[string][]Look // art -> slot -> looks
-	arts  []string
+	arts  []string                     // sorted
 	// families[slot][art] lists the other martial arts whose icon in that slot looks nearly the same (NCC 0.85 or
 	// more between two looks of the same kind): the three umbrellas' Specials, two spears' Specials. Such an icon
-	// can confirm the family but never pick one member out; the other icon has to.
+	// can confirm the family but never pick one member out; the other icon has to. NCC is symmetric, so families are
+	// too.
 	families map[string]map[string]map[string]bool
 }
 
@@ -72,6 +74,7 @@ func NewLibrary(looks []Look) *Library {
 	return lib
 }
 
+// alike reports whether a and b have two looks of the same kind in slot that correlate at 0.85 or more.
 func (lib *Library) alike(a, b, slot string) bool {
 	for _, la := range lib.looks[a][slot] {
 		for _, lb := range lib.looks[b][slot] {
@@ -100,24 +103,13 @@ func (lib *Library) Compare(ic *Icon, slot, art string) (score float64, ok bool)
 	return s, w >= 0.1 && s > -1
 }
 
-// Looks lists every look, sorted by martial art, slot and source.
-func (lib *Library) Looks() []Look {
-	var out []Look
-	for _, a := range lib.arts {
-		for _, slot := range identitySlots {
-			out = append(out, lib.looks[a][slot]...)
-		}
-	}
-	return out
-}
-
 // Icon is one HUD icon as read in one frame: its state and its signature at every placement.
 type Icon struct {
 	State State
 	live  live
 }
 
-// ReadIcon reads the icon at d.
+// ReadIcon reads the icon at d. digits is the HUD font; with none, no number is read.
 func ReadIcon(img *image.RGBA, d Diamond, digits []GlyphTemplate) Icon {
 	return readIcon(img, d, digits, nil)
 }
@@ -162,6 +154,7 @@ func (ic *Icon) score(looks []Look, maxCovered float64) (float64, float64) {
 				best, weight = max(best, ic.live.bestUnit(&lk.u)), w
 			}
 		case Cooling:
+			// Only the uncovered cells off the number are compared, weighted by the share of the icon they make up.
 			if lk.Kind == Lit && ic.State.Covered <= maxCovered {
 				best, weight = max(best, ic.live.best(&lk.Cells, &ic.live.visible)), usedShare(&ic.live.visible)
 			}
@@ -169,6 +162,8 @@ func (ic *Icon) score(looks []Look, maxCovered float64) (float64, float64) {
 			if lk.Kind == Inactive {
 				best, weight = max(best, ic.live.bestUnit(&lk.u)), 0.8
 			} else {
+				// A dark icon is its lit look inverted (its own martial art scored 0.79–0.96 this way, others at
+				// most 0.59), so the lowest correlation counts, negated.
 				best, weight = max(best, -ic.live.worstUnit(&lk.u)), max(weight, 0.6)
 			}
 		}
@@ -183,14 +178,14 @@ const agreeMin = 0.6
 // ArtScore is one martial art's score on one frame.
 type ArtScore struct {
 	Art   string
-	Score float64            // weighted over the icons that could be compared
-	Per   map[string]float64 // per slot
+	Score float64            // weighted over the icons that could be compared; -1 when none could
+	Per   map[string]float64 // per slot, only for the icons that could be compared
 }
 
 // Result is the decision for one frame.
 type Result struct {
-	Art    string // a martial art id, or "" for unknown
-	Why    string
+	Art    string     // a martial art id, or "" for unknown
+	Why    string     // a short reason, for the replay check's output
 	Scores []ArtScore // best first
 }
 
@@ -227,6 +222,8 @@ func (lib *Library) Identify(icons map[string]*Icon, skip func(Look) bool) Resul
 				looks = kept
 			}
 			s, w := ic.score(looks, maxCoveredIdentify)
+			// Under a tenth of the icon compared, or no look of a kind its state compares with: the icon says
+			// nothing about a.
 			if w < 0.1 || s <= -1 {
 				continue
 			}
@@ -244,11 +241,14 @@ func (lib *Library) Identify(icons map[string]*Icon, skip func(Look) bool) Resul
 	return Result{Art: art, Why: why, Scores: all}
 }
 
+// decide applies Identify's rule to the scores and returns the one martial art that passes, or "" and why not.
+// When none passes, the reason is only a hint: the last icon a candidate disagreed on or was contradicted by.
 func (lib *Library) decide(all []ArtScore) (string, string) {
 	byArt := map[string]ArtScore{}
 	for _, r := range all {
 		byArt[r.Art] = r
 	}
+	// familyScore is the best score on slot of c and its look-alikes there; false when c has none on that icon.
 	familyScore := func(c ArtScore, slot string) (float64, bool) {
 		v, ok := c.Per[slot]
 		if !ok {
@@ -284,6 +284,7 @@ func (lib *Library) decide(all []ArtScore) (string, string) {
 			if fs < agreeMin {
 				ok, why = false, slot+" doesn't agree"
 			}
+			// A clearly better match on this icon contradicts c, unless it is c's look-alike there.
 			for _, r := range all {
 				rv, has := r.Per[slot]
 				if has && r.Art != c.Art && !lib.families[slot][c.Art][r.Art] && rv >= 0.8 && rv > fs+0.1 {
@@ -299,6 +300,8 @@ func (lib *Library) decide(all []ArtScore) (string, string) {
 			for _, slot := range identitySlots {
 				fs, has := familyScore(c, slot)
 				rv, has2 := r.Per[slot]
+				// An icon c has a score on also rules out a rival that has none there (no look of a kind its state
+				// compares with).
 				if has && (!has2 || (!lib.families[slot][c.Art][r.Art] && fs >= 0.8 && fs-rv >= 0.2)) {
 					separated = true
 				}

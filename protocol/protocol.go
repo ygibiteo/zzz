@@ -1,8 +1,8 @@
-// Package protocol holds the messages between the zzz client and zzz-server (version 1).
+// Package protocol holds the messages between the zzz client and the guild's server (version 1).
 //
 // One WebSocket per client at /ws; every message is one JSON text frame with a "t" field. Every message carries
 // whole state, never a change to apply, so a lost or coalesced message is harmless. The package uses only the
-// standard library, because the private server imports it from this public module.
+// standard library, because the server imports it from this module without the client's dependencies.
 package protocol
 
 const (

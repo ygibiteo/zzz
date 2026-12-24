@@ -9,18 +9,20 @@ import (
 
 // DebugInput is what the debug boxes show: where zzz samples and what it read there.
 type DebugInput struct {
-	Layout  detect.Layout
-	ClientW int
+	Layout  detect.Layout // whose icon spots are outlined
+	ClientW int           // the client area's size in pixels: the layout's positions are shares of it
 	ClientH int
 	Region  image.Rectangle // the drawn area, in client pixels: the window covers it
-	Reading *detect.Reading
-	Lines   []string // the tracker's conclusions
+	Reading *detect.Reading // nil before the first reading: outlines only
+	Lines   []string        // the tracker's conclusions
 }
 
 // Debug draws the sampled diamonds and their readings over the given region of the client area.
 func Debug(in DebugInput, scale float64) *image.RGBA {
 	r := in.Region
 	c := newCanvas(r.Dx(), r.Dy(), scale)
+	// label outlines one icon's spot and writes under it what was read there: the state, how much of the icon a
+	// cooldown covers, and the number. Client pixels become canvas pixels by taking off the region's corner.
 	label := func(p detect.Point, name string, st *detect.State) {
 		cx := int(p.X*float64(in.ClientW)) - r.Min.X
 		cy := int(p.Y*float64(in.ClientH)) - r.Min.Y
@@ -49,9 +51,11 @@ func Debug(in DebugInput, scale float64) *image.RGBA {
 	}
 	label(in.Layout.Q, "Q", q)
 	label(in.Layout.Special, "Special", sp)
+	// Simple mode's guild skill spot isn't measured, so there is nothing to outline.
 	if in.Layout.HasGuild() {
 		label(in.Layout.Guild, "Guild", g)
 	}
+	// The tracker's conclusions go in a box at the region's top-left corner.
 	if len(in.Lines) > 0 {
 		lines := make([]line, len(in.Lines))
 		for i, s := range in.Lines {
@@ -63,6 +67,8 @@ func Debug(in DebugInput, scale float64) *image.RGBA {
 	return c.img
 }
 
+// drawAt copies src's visible pixels onto c with src's top-left corner at the given point. They replace what is
+// there, so the box hides the outlines under it; pixels past c's edge are dropped.
 func drawAt(c *canvas, src *image.RGBA, at image.Point) {
 	b := src.Bounds()
 	for y := range b.Dy() {

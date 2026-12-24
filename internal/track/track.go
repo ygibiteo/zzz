@@ -52,7 +52,7 @@ const (
 
 var slotNames = [2]string{"A", "B"}
 
-// iconSlots are Q and Special, in the order of detect.Reading.Fresh.
+// iconSlots are Q and Special, in the order Step lists the icons and the countdowns are kept.
 var iconSlots = [2]string{detect.SlotQ, detect.SlotSpecial}
 
 // status is a guild skill's state as tracked.
@@ -75,25 +75,31 @@ const (
 	obsDark
 )
 
+// guild is one weapon's Guild War skill as tracked.
 type guild struct {
 	st       status
 	readyAt  time.Time // cooling: when it is ready again
 	read     bool      // the state came from the HUD, not a timer
 	lastCast time.Time
 
-	pend     obs // the reading waiting for its next counted frame
+	// A reading applies only after stateFrames counted frames in a row agree on it. pend is that reading, pendN how
+	// many frames in a row showed it, and pendAt the first of them: a cast or a block is timed from there, not
+	// from when it was confirmed.
+	pend     obs
 	pendN    int
 	pendAt   time.Time
-	pendLast int // the last cooling number seen, -1 for none
+	pendLast int // the cooling number on the previous counted frame, -1 for none
 }
 
-// countdown is when a Q or Special cooldown ends, noted for the weapon it belongs to.
+// countdown is when a Q or Special cooldown ends, noted for the weapon it belongs to. It lets a covered icon still
+// say which weapon it is: its number continues one weapon's countdown and not the other's.
 type countdown struct {
 	end   time.Time
 	total float64 // the full cooldown in seconds when seen from its start, 0 otherwise
-	ok    bool
+	ok    bool    // false: no countdown running
 }
 
+// weapon is one slot: its martial art ("" until recognized), its guild skill, and its Q and Special countdowns.
 type weapon struct {
 	art   string
 	guild guild
@@ -104,21 +110,24 @@ type weapon struct {
 type Tracker struct {
 	lib  *detect.Library
 	w    [2]weapon
-	hand int // slotA, slotB, or -1 before the first weapon is recognized
-	hint [2]string
+	hand int       // slotA, slotB, or -1 before the first weapon is recognized
+	hint [2]string // last session's martial arts by slot: where the first one recognized goes
 
 	lastCounted time.Time // the last frame that counted
 	lastHUD     time.Time // the last frame with a sign of the HUD (counted, or waiting for the weapon)
 	started     time.Time
 
+	// swapTo is the other weapon while a swap is being confirmed, swapN the counted frames in a row it showed.
 	swapTo, swapN int
 
+	// pendingArt is a martial art no weapon has, picked by the full rule pendingN frames in a row; lastFull is
+	// when the full rule last ran.
 	pendingArt string
 	pendingN   int
 	lastFull   time.Time
 
 	guildSeen   time.Time // the guild skill's own face last seen, on a counted frame
-	guildSeenN  int
+	guildSeenN  int       // counted frames in a row with the guild skill's own face
 	inGuildWar  bool
 	prevCooling [2]bool // Q and Special were cooling in the last frame with an icon reading
 }
@@ -135,20 +144,25 @@ func New(lib *detect.Library, hint [2]string, now time.Time) *Tracker {
 
 // Frame is what Step reports about one frame.
 type Frame struct {
-	Counted   bool     // the frame counted for the weapon in hand
-	Waiting   bool     // the HUD is up but Q and Special can't tell the weapon (covered, numbers unfit)
+	Counted bool // the frame counted for the weapon in hand
+	// Waiting: the HUD is up but the frame can't count yet: Q and Special can't tell the weapon (covered, numbers
+	// unfit), or a swap or a new martial art is still being confirmed. The member isn't dimmed meanwhile.
+	Waiting   bool
 	Unmatched []string // lit icons that matched neither weapon while the other icon confirmed one
 }
 
 // evidence is what one icon says about the weapon in hand.
 type evidence struct {
-	who     int  // slotA, slotB, or -1
-	foreign bool // a lit icon matching neither weapon
-	number  int  // a cooling icon's number, -1 for none
-	covered float64
+	who     int     // slotA, slotB, or -1
+	foreign bool    // a lit icon matching neither weapon
+	number  int     // a cooling icon's number, -1 for none
+	covered float64 // the share of the icon under the cooldown layer, 0 to 1
 }
 
-// Step takes one frame's reading; rd is nil when no fresh frame of the game came in.
+// Step takes one frame's reading; rd is nil when no fresh frame of the game came in. In order: each icon says which
+// weapon it shows; failing that, the cooldown numbers do; failing that, the full rule looks for a new martial art.
+// The weapon found must then win a swap if it isn't the one in hand, and only then does the frame count: the
+// countdowns and the guild skill are read.
 func (t *Tracker) Step(now time.Time, rd *detect.Reading) Frame {
 	defer t.expire(now)
 	if rd == nil {
@@ -159,6 +173,8 @@ func (t *Tracker) Step(now time.Time, rd *detect.Reading) Frame {
 	for i, ic := range icons {
 		ev[i] = t.iconEvidence(iconSlots[i], ic)
 	}
+	// Remembered for the next frame, whatever this one decides: noteCountdowns starts a countdown only on the frame
+	// an icon goes from not cooling to fully covered, which is a cast.
 	defer func() {
 		for i, ic := range icons {
 			t.prevCooling[i] = ic.State.Kind == detect.Cooling
@@ -185,6 +201,7 @@ func (t *Tracker) Step(now time.Time, rd *detect.Reading) Frame {
 			return Frame{}
 		}
 	} else {
+		// A known weapon showed, so a martial art the full rule was confirming was a misreading: start over.
 		t.pendingArt, t.pendingN = "", 0
 	}
 
@@ -199,11 +216,13 @@ func (t *Tracker) Step(now time.Time, rd *detect.Reading) Frame {
 		if t.swapN < swapFrames {
 			return Frame{Waiting: true}
 		}
+		// The weapon coming in was off-hand: its guild skill was an estimate, so it is read afresh.
 		t.hand = who
 		t.unseen()
 	}
 	t.swapTo, t.swapN = -1, 0
 	if t.hand < 0 {
+		// The first weapon recognized is in hand.
 		t.hand = who
 	}
 
@@ -227,7 +246,8 @@ func (t *Tracker) unseen() {
 	}
 }
 
-// iconEvidence compares one icon with both weapons' looks (the keep rule).
+// iconEvidence compares one icon with both weapons' looks (the keep rule). The icon votes for a weapon when it
+// scores high enough for it and clearly better than for the other weapon; otherwise it doesn't vote.
 func (t *Tracker) iconEvidence(slot string, ic *detect.Icon) evidence {
 	e := evidence{who: -1, number: -1, covered: ic.State.Covered}
 	if ic.State.Kind == detect.Cooling && ic.State.Number != "" {
@@ -237,6 +257,7 @@ func (t *Tracker) iconEvidence(slot string, ic *detect.Icon) evidence {
 	}
 	a, b := t.w[slotA].art, t.w[slotB].art
 	var score [2]float64
+	// ok[i] is false when weapon i is unknown, or Compare can't judge (too covered, or no look in this state).
 	var ok [2]bool
 	for i, art := range [2]string{a, b} {
 		if art != "" {
@@ -261,16 +282,21 @@ func (t *Tracker) iconEvidence(slot string, ic *detect.Icon) evidence {
 				e.who = i
 			}
 		case t.lib.LookAlike(slot, a, b):
+			// Both weapons look alike in this slot (the umbrellas' Specials, say): this icon can't tell them
+			// apart, so it doesn't vote; the other icon decides.
 		case !ok[j] || score[i]-score[j] >= confirmLead:
 			e.who = i
 		}
 	}
+	// A lit icon that is like neither weapon: a look missing from the library (a follow-up skill, say). It is
+	// reported for the recorder only; it never changes a weapon by itself.
 	if e.who < 0 && ic.State.Kind == detect.Ready && (ok[0] || ok[1]) && max(score[0], score[1]) < agreeMin {
 		e.foreign = true
 	}
 	return e
 }
 
+// hasLookAlike reports whether any other martial art looks like art in this icon slot.
 func (t *Tracker) hasLookAlike(slot, art string) bool {
 	for _, other := range t.lib.Arts() {
 		if other != art && t.lib.LookAlike(slot, art, other) {
@@ -305,9 +331,10 @@ func (t *Tracker) byIcons(ev [2]evidence) (int, []string) {
 }
 
 // byCountdowns: covered icons whose numbers all continue one weapon's countdowns show that weapon. A swap changes
-// both icons at once; a misread number fits neither weapon and makes the frame wait instead.
+// both icons at once; a misread number fits neither weapon and makes the frame wait instead. Every number shown must
+// fit the same weapon, and only that one.
 func (t *Tracker) byCountdowns(ev [2]evidence, now time.Time) int {
-	who, any := -1, false
+	who, any := -1, false // any: at least one icon showed a number
 	for i, e := range ev {
 		if e.number < 0 {
 			continue
@@ -402,31 +429,41 @@ func (t *Tracker) assign(art string, now time.Time) int {
 		}
 	case now.Sub(t.lastCounted) < hiddenAfter:
 		// Both slots known and this is neither, with the HUD up all along: the icons changed without a menu, so it
-		// is a swap to the other weapon, which the loadout changed.
+		// is a swap to the other weapon, which the loadout changed. (hand is never -1 once both slots are known;
+		// max only keeps the index valid.)
 		slot = 1 - max(t.hand, slotA)
 	default:
 		// Both slots known and this is neither, after a gap (the loadout menu): it replaces the weapon in hand.
 		slot = max(t.hand, slotA)
 	}
+	// A replaced weapon's guild skill and countdowns belonged to the old martial art: start empty.
 	t.w[slot] = weapon{art: art}
 	t.w[slot].guild.pendLast = -1
 	return slot
 }
 
 // noteCountdowns keeps the weapon in hand's Q and Special countdowns: started by a fully covered icon (a cast),
-// refreshed from icons that confirm the weapon, cleared when the icon is ready again.
+// refreshed from icons that confirm the weapon, cleared when the icon is ready again. It runs only on frames that
+// counted for the weapon in hand, so an icon's number here is that weapon's.
 func (t *Tracker) noteCountdowns(now time.Time, ev [2]evidence, icons [2]*detect.Icon) {
 	w := &t.w[t.hand]
 	for i, ic := range icons {
 		e, cd := ev[i], &w.cd[i]
 		switch {
 		case ic.State.Kind == detect.Ready && e.who == t.hand:
+			// Ready again: the countdown is over.
 			*cd = countdown{}
 		case e.number < 0:
+			// No number to go on: keep what we have.
 		case t.fits(*cd, e, now):
+			// The number continues the countdown: keep it as it is, with its total, so the layer check still works.
 		case e.who == t.hand:
+			// The icon is this weapon's, but its number doesn't fit (first seen mid-cooldown, or after a gap):
+			// restart from the number. The full length is unknown, so the layer's edge isn't checked.
 			*cd = countdown{end: now.Add(secs(float64(e.number) - 0.5)), ok: true}
 		case ic.State.Covered >= 0.9 && !t.prevCooling[i]:
+			// Not cooling on the last frame and fully covered on this one: a cast just now, so the number is the
+			// full cooldown. A fully covered icon can't be matched, but the frame counted for the weapon in hand.
 			*cd = countdown{end: now.Add(secs(float64(e.number) - 0.5)), total: float64(e.number), ok: true}
 		}
 	}
@@ -466,11 +503,13 @@ func (t *Tracker) readGuild(now time.Time, rd *detect.Reading) {
 	if o == obsNone {
 		return
 	}
+	// Count the run of frames showing this reading; a different reading starts a new run.
 	if o == g.pend {
 		g.pendN++
 	} else {
 		g.pend, g.pendN, g.pendAt = o, 1, now
 	}
+	// The number is kept for the next frame, which trusts a number only when it agrees with this one.
 	defer func() { g.pendLast = n }()
 
 	switch o {
@@ -488,21 +527,26 @@ func (t *Tracker) readGuild(now time.Time, rd *detect.Reading) {
 			if (g.st == ready || g.st == blocked) && g.read {
 				g.lastCast = g.pendAt
 			}
+			// The number, once read, corrects this guess below; until then a minute is the usual cooldown.
 			g.st, g.read = cooling, true
 			g.readyAt = g.pendAt.Add(firstCooldown)
 		}
 		g.read = true
-		// The number wins when the timer is off by a second or more, once two frames agree on it.
+		// The number wins when the timer is off by a second or more, once two frames agree on it (within 1, as
+		// it may tick between them): one misread digit never moves the timer.
 		if n >= 0 && g.pendLast >= 0 && absInt(n-g.pendLast) <= 1 {
 			if target := now.Add(secs(float64(n) - 0.5)); absDur(g.readyAt.Sub(target)) >= numberOff {
 				g.readyAt = target
 			}
 		}
 	case obsDark:
+		// Dark with no number: silenced, out of Endurance, or not usable right now.
 		switch {
 		case g.st == cooling && now.Before(g.readyAt):
 			// A running cooldown beats blocked: the timer keeps counting.
 		case g.st == ready || g.st == cooling:
+			// It was ready (or its timer just ran out): blocked once it has stayed dark for a second. An
+			// unknown skill stays unknown: dark says nothing about when it was cast.
 			if now.Sub(g.pendAt) >= blockedAfter {
 				g.st, g.readyAt, g.read = blocked, time.Time{}, true
 			}
@@ -510,19 +554,23 @@ func (t *Tracker) readGuild(now time.Time, rd *detect.Reading) {
 	}
 }
 
-// expire ends timers that ran out, and Guild War after its skill has been away for a while.
+// expire ends timers that ran out, and Guild War after its skill has been away for a while. It runs after every
+// Step, counted or not, so timers run out while the HUD is hidden too.
 func (t *Tracker) expire(now time.Time) {
 	for i := range t.w {
 		g := &t.w[i].guild
 		if g.st == cooling && !now.Before(g.readyAt) {
+			// Ready by the timer, not by a reading: an estimate until the HUD shows it.
 			g.st, g.readyAt, g.read = ready, time.Time{}, false
 		}
+		// A countdown stays 2 s past its end: the last "1" and a late frame still fit it.
 		for s := range t.w[i].cd {
 			if cd := &t.w[i].cd[s]; cd.ok && now.Sub(cd.end) > 2*time.Second {
 				*cd = countdown{}
 			}
 		}
 	}
+	// Guild War ends only while the HUD is up: a hidden HUD (map, menu) says nothing about the guild skill.
 	if t.inGuildWar && now.Sub(t.guildSeen) > guildWarFor && now.Sub(t.lastCounted) < hiddenAfter {
 		t.inGuildWar = false
 		for i := range t.w {
@@ -543,11 +591,11 @@ type View struct {
 // WeaponView is one weapon.
 type WeaponView struct {
 	Slot      string
-	Art       string
+	Art       string // "" until recognized
 	Status    protocol.Status
 	ReadyAt   time.Time // cooling only
-	Estimated bool
-	LastCast  time.Time
+	Estimated bool      // off-hand, HUD hidden, or not read since a swap, a gap or its timer running out
+	LastCast  time.Time // zero for none
 }
 
 // View reports the current state.
@@ -585,6 +633,7 @@ func (v View) State(now time.Time) protocol.State {
 	for _, w := range v.Weapons {
 		pw := protocol.Weapon{Slot: w.Slot, MartialArt: w.Art, Status: w.Status, Estimated: w.Estimated}
 		if w.Status == protocol.StatusCooling {
+			// The server refuses anything outside 0–180000 ms.
 			pw.RemainingMs = int(min(180000, max(0, w.ReadyAt.Sub(now).Milliseconds())))
 		}
 		if !w.LastCast.IsZero() && now.Sub(w.LastCast) < castMemory {

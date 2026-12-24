@@ -54,16 +54,16 @@ type Output struct {
 // Engine is owned by one goroutine.
 type Engine struct {
 	digits  []detect.GlyphTemplate
-	readers []*detect.Reader
-	layout  int // index in detect.Layouts; -1 while unknown
-	trying  int
+	readers []*detect.Reader // one per layout, in detect.Layouts order: each keeps its own last readings
+	layout  int              // index in detect.Layouts; -1 while unknown
+	trying  int              // while unknown: the layout being tried, since tried
 	tried   time.Time
 	tracker *track.Tracker
 
 	lastCounted time.Time
-	uid, cand   string
+	uid, cand   string // uid once sure; cand is the last UID read, read candN times in a row
 	candN       int
-	lastUID     time.Time
+	lastUID     time.Time // the last time the UID strip was read
 }
 
 // New starts an engine. hint is last session's martial arts in slots A and B.
@@ -76,6 +76,7 @@ func New(lib *detect.Library, digits []detect.GlyphTemplate, hint [2]string, now
 }
 
 // Regions says what the capture should copy for the next frame: the cluster always, the UID strip when wantUID.
+// Copying only these small regions, not the whole screen, keeps a frame cheap.
 func (e *Engine) Regions(now time.Time) (cluster, uid Region, wantUID bool) {
 	switch {
 	case e.layout < 0:
@@ -106,11 +107,13 @@ func (e *Engine) Step(in Input) Output {
 	}
 	fr := e.tracker.Step(now, rd)
 	if fr.Counted {
+		// A counted frame means the icons matched a weapon, which only the right layout's positions can do.
 		e.lastCounted = now
 		if e.layout < 0 {
 			e.layout = e.trying
 		}
 	} else if e.layout >= 0 && now.Sub(e.lastCounted) >= relearnAfter {
+		// Trying again starts from the layout that was known: it gets the first 2 s.
 		e.layout, e.tried = -1, now
 	}
 	out := Output{View: e.tracker.View(now), Frame: fr, UID: e.uid, Reading: rd}
@@ -126,6 +129,7 @@ func (e *Engine) current(now time.Time) int {
 		return e.layout
 	}
 	if now.Sub(e.tried) >= tryLayoutFor {
+		// The next layout's reader may hold readings from its last turn, seconds ago: read every icon afresh.
 		e.trying, e.tried = (e.trying+1)%len(e.readers), now
 		e.readers[e.trying].Reset()
 	}
@@ -153,7 +157,8 @@ func (e *Engine) readUID(f *detect.Frame, now time.Time) {
 // Arts is the martial arts in slots A and B, saved as the next session's hint.
 func (e *Engine) Arts() [2]string { return e.tracker.Arts() }
 
-// CropRect turns a region into pixels of a client area of the given size.
+// CropRect turns a region into pixels of a client area of the given size, rounding outward so the crop always holds
+// the whole region.
 func CropRect(r Region, clientW, clientH int) (x0, y0, x1, y1 int) {
 	return int(r[0] * float64(clientW)), int(r[1] * float64(clientH)),
 		int(r[2]*float64(clientW) + 0.999), int(r[3]*float64(clientH) + 0.999)

@@ -4,13 +4,13 @@
 //	go run ./cmd/replay -check testdata   the CI check: fails on any wrong answer
 //	go run ./cmd/replay -time testdata    what each step of a frame costs at 4K, against the budget
 //
-// The check runs four tests. 1: every crop against the full library must read exactly as captures.json says,
+// The check runs five tests. 1: every crop against the full library must read exactly as captures.json says,
 // martial art and cooldown numbers. 2: each state capture with its own look removed (a state nobody captured) may
 // come out unknown, never wrong. 3: with a martial art removed (a new one after a patch), its crops must come out
 // unknown. 4: synthetic cooldown layers half and 60% over both icons of every base crop, with and without its own
-// looks, may come out unknown, never wrong. 5: scripted sequences of crops through the tracker (start, swaps, the
-// HUD hidden, Guild War) must end as scripted. It also fails if internal/icons/library.json no longer matches the
-// crops.
+// looks, may come out unknown, never wrong. 5: scripted sequences of crops through the engine and tracker (start,
+// swaps, the HUD hidden, Guild War, covered icons, loadout changes) must end as scripted. It also fails if
+// internal/icons/library.json no longer matches the crops.
 package main
 
 import (
@@ -26,6 +26,7 @@ import (
 	"github.com/ygibiteo/zzz/internal/icons"
 )
 
+// reading is one crop and its Q and Special icons as the client reads them, keyed by slot for Identify.
 type reading struct {
 	c     captures.Capture
 	icons map[string]*detect.Icon
@@ -39,6 +40,7 @@ func main() {
 	if flag.NArg() > 0 {
 		dir = flag.Arg(0)
 	}
+	// -time replaces the tests with the timing run.
 	run := run
 	if *timing {
 		run = func(dir string, _ bool) error { return measure(dir) }
@@ -49,6 +51,8 @@ func main() {
 	}
 }
 
+// run reads every crop in dir and runs the five tests. With check it prints only failures and the totals, and
+// returns an error when anything failed.
 func run(dir string, check bool) error {
 	start := time.Now()
 	digits, err := icons.Digits()
@@ -69,6 +73,8 @@ func run(dir string, check bool) error {
 		fmt.Printf("  FAIL "+format+"\n", args...)
 	}
 
+	// The library is rebuilt from the crops exactly as iconlib does: a new crop, or a change to how icons are read,
+	// without iconlib library afterwards shows up here.
 	looks, err := captures.BuildLooks(dir, caps, digits)
 	if err != nil {
 		return err
@@ -90,6 +96,8 @@ func run(dir string, check bool) error {
 		readings = append(readings, reading{c: c, icons: captures.ReadIcons(f, l, digits)})
 	}
 
+	// Test 1 pins detection down: every crop, whether it added a look or not, must read exactly as captures.json
+	// says. It counts its own failures, since it prints every line without -check.
 	fmt.Println("1. Every crop against the full library")
 	right := 0
 	for _, r := range readings {
@@ -111,6 +119,9 @@ func run(dir string, check bool) error {
 	}
 	fmt.Printf("  %d of %d as expected\n", right, len(readings))
 
+	// Test 2: a state capture adds one icon's look (a cooling, dark or follow-up face). Without that look it stands
+	// in for a state nobody captured: the other icon may still pick the martial art, or nothing does; another
+	// martial art would put a wrong weapon on the commander view.
 	fmt.Println("2. Each state capture with its own look removed: unknown is fine, wrong is not")
 	held, heldRight, heldUnknown := 0, 0, 0
 	for _, r := range readings {
@@ -131,6 +142,8 @@ func run(dir string, check bool) error {
 	}
 	fmt.Printf("  %d right, %d unknown, %d wrong of %d\n", heldRight, heldUnknown, held-heldRight-heldUnknown, held)
 
+	// Test 3: a martial art missing from the library stands in for one a game patch adds. Its crops must read as
+	// unknown (readings wait), never as another martial art.
 	fmt.Println("3. Each martial art removed from the library: its crops must come out unknown")
 	removed, removedUnknown := 0, 0
 	for _, art := range lib.Arts() {
@@ -149,6 +162,9 @@ func run(dir string, check bool) error {
 	}
 	fmt.Printf("  %d unknown, %d wrong of %d\n", removedUnknown, removed-removedUnknown, removed)
 
+	// Test 4: Identify compares a cooling icon only while it is at most half covered. 50% checks the edge it still
+	// trusts; 60% checks that icons past it are left out rather than misread. Without the crop's own looks, the
+	// library has never seen these icons, like a martial art after a patch.
 	fmt.Println("4. Synthetic cooldown layers on both icons of every base crop: unknown is fine, wrong is not")
 	for _, share := range []float64{0.5, 0.6} {
 		var full, alone [3]int // right, unknown, wrong
@@ -183,6 +199,8 @@ func run(dir string, check bool) error {
 			100*share, full[0], full[1], full[2], alone[0], alone[1], alone[2])
 	}
 
+	// Test 5: the tracker's rules over time (frames to count, swaps, the HUD hidden, Guild War), which single crops
+	// can't show. See sequences.
 	fmt.Println("5. Sequences of crops through the tracker, 10 frames a second")
 	passed, err := runSequences(dir, lib, digits, caps, failf)
 	if err != nil {
@@ -197,6 +215,7 @@ func run(dir string, check bool) error {
 	return nil
 }
 
+// cloneRGBA copies an image, so the synthetic layers are drawn on a copy of the crop.
 func cloneRGBA(src *image.RGBA) *image.RGBA {
 	dst := image.NewRGBA(src.Bounds())
 	copy(dst.Pix, src.Pix)
@@ -205,7 +224,8 @@ func cloneRGBA(src *image.RGBA) *image.RGBA {
 
 // coverIcon draws a cooldown layer over the top share of an icon's height the way the game does: dark above the
 // edge, the face dimmed below it (a ready face is 0.64–0.92 bright in the captures, a cooling icon's uncovered part
-// 0.40–0.46). It draws no number, so test 4 checks the uncovered part alone.
+// 0.40–0.46). It draws no number, so test 4 checks the uncovered part alone. share is of the whole diamond's
+// height; the state reader measures the inner 80% and reads it as 1.25·share − 0.125 (0.5 stays 0.5, 0.6 is 0.625).
 func coverIcon(img *image.RGBA, d detect.Diamond, share float64) {
 	edge := d.CY - d.Half + share*2*d.Half
 	for y := int(d.CY - d.Half); y <= int(d.CY+d.Half); y++ {
@@ -214,6 +234,7 @@ func coverIcon(img *image.RGBA, d detect.Diamond, share float64) {
 				continue
 			}
 			k := 0.6
+			// The pixel's center is above the edge: under the layer.
 			if float64(y)+0.5 < edge {
 				k = 0.22
 			}
@@ -225,6 +246,7 @@ func coverIcon(img *image.RGBA, d detect.Diamond, share float64) {
 	}
 }
 
+// show is a martial art id for the report, "unknown" for none.
 func show(art string) string {
 	if art == "" {
 		return "unknown"
@@ -232,6 +254,7 @@ func show(art string) string {
 	return art
 }
 
+// describe is an icon's state for the report: its kind, how much is covered when cooling, and the number read.
 func describe(st detect.State) string {
 	s := string(st.Kind)
 	if st.Kind == detect.Cooling {

@@ -51,14 +51,15 @@ func (c Capture) Owner() string {
 	return c.Expect.Art
 }
 
-// Expect is what the replay check requires.
+// Expect is what the replay check requires. QNumber and SpecialNumber are the cooldown numbers each icon must read
+// as, exactly: empty means no number.
 type Expect struct {
 	Art           string `json:"art"` // a martial art id, or "" when nothing on screen can tell
 	QNumber       string `json:"qNumber,omitempty"`
 	SpecialNumber string `json:"specialNumber,omitempty"`
 }
 
-// Load reads captures.json in dir.
+// Load reads captures.json in dir (testdata/ in this repository).
 func Load(dir string) ([]Capture, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "captures.json"))
 	if err != nil {
@@ -71,7 +72,8 @@ func Load(dir string) ([]Capture, error) {
 	return out, nil
 }
 
-// Frame loads the capture's crop from dir.
+// Frame loads the capture's crop from dir, as a frame of the full client area: the crop starts inside it, so the
+// client area's corner sits at minus the crop's offset.
 func (c Capture) Frame(dir string) (detect.Frame, detect.Layout, error) {
 	layout, ok := detect.LayoutByName(c.Layout)
 	if !ok {
@@ -84,7 +86,7 @@ func (c Capture) Frame(dir string) (detect.Frame, detect.Layout, error) {
 	return detect.Frame{Img: img, ClientW: c.Client.W, ClientH: c.Client.H, X: -c.Crop.X, Y: -c.Crop.Y}, layout, nil
 }
 
-// ReadIcons reads the Q and Special icons of a frame.
+// ReadIcons reads the Q and Special icons of a frame, keyed by slot (detect.SlotQ, detect.SlotSpecial).
 func ReadIcons(f detect.Frame, l detect.Layout, digits []detect.GlyphTemplate) map[string]*detect.Icon {
 	q := detect.ReadIcon(f.Img, f.Diamond(l.Q, l.Half), digits)
 	sp := detect.ReadIcon(f.Img, f.Diamond(l.Special, l.Half), digits)
@@ -123,6 +125,7 @@ func BuildLooks(dir string, caps []Capture, digits []detect.GlyphTemplate) ([]de
 			d := f.Diamond(p, l.Half)
 			st := detect.ReadState(f.Img, d, digits)
 			kind := detect.Lit
+			// A cooling icon is refused: its dark layer and number would be learned as part of the look.
 			switch st.Kind {
 			case detect.Unavailable:
 				kind = detect.Inactive
@@ -135,7 +138,7 @@ func BuildLooks(dir string, caps []Capture, digits []detect.GlyphTemplate) ([]de
 	return looks, nil
 }
 
-// LoadPNG reads a PNG as RGBA.
+// LoadPNG reads a PNG as RGBA, the only format detection reads; other PNG formats are converted.
 func LoadPNG(path string) (*image.RGBA, error) {
 	f, err := os.Open(path)
 	if err != nil {

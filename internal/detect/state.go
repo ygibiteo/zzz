@@ -24,9 +24,10 @@ const readyBrightness = 0.55
 type State struct {
 	Kind      Kind
 	FaceShare float64 // share of the inner diamond with the icon's face color
-	Covered   float64 // cooling: share of the height covered by the layer, top down
-	Number    string  // cooling: the digits read on the icon
-	NumScore  float64
+	// Covered is, for a cooling icon, the share of the inner diamond's rows under the layer, top down: a layer over
+	// the top share f of the whole icon reads as 1.25f − 0.125. It is 1 when no face row shows below the layer.
+	Covered float64
+	Number  string // cooling: the digits read on the icon
 	// The face color taken from the bottom rows: hue in degrees, saturation and brightness, 0–1.
 	RefHue, RefSat, RefBright float64
 	rows                      [Grid]float64 // face share per grid row
@@ -47,6 +48,7 @@ func GuildFace(st State) bool {
 	return false
 }
 
+// hsv is one pixel's color: brightness (HSV value), saturation, and hue in degrees.
 type hsv struct{ v, s, h float64 }
 
 // stateScratch holds ReadState's buffers between calls: the client reads an icon on every frame.
@@ -60,7 +62,8 @@ var statePool = sync.Pool{New: func() any { return new(stateScratch) }}
 
 // ReadState reads one icon without assuming its face color. Most faces are beige, but Everspring Umbrella's Q is
 // red, Museflow Waist Drum's Special gold, the guild skill orange. The face color comes from the icon's own bottom
-// rows, which a cooldown uncovers first and covers last.
+// rows, which a cooldown uncovers first and covers last. digits is the HUD font; the number is read only on icons
+// that aren't ready.
 func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 	sc := statePool.Get().(*stateScratch)
 	defer statePool.Put(sc)
@@ -101,6 +104,7 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 	if len(vs) > 0 {
 		cut := vs[len(vs)/3]
 		sv, ss := sc.sv[:0], sc.ss[:0]
+		// Hue is averaged as an angle, so a red face's hues on both sides of 0° don't average to cyan.
 		var hx, hy float64
 		for _, p := range ref {
 			if p.v >= cut {
@@ -148,8 +152,10 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 		st.Kind = Ready
 		return st
 	}
-	st.Number, st.NumScore = readNumber(img, d, digits)
+	st.Number = readNumber(img, d, digits)
 
+	// Without a number, a dimmed face is a cooldown only under the layer's dark top: rows 2–4, just below the tip,
+	// must show no face. A face dimmed all the way up is something else (None).
 	top := (st.rows[2] + st.rows[3] + st.rows[4]) / 3
 	allV := sc.allV[:0]
 	for gy := range Grid {
@@ -166,6 +172,8 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 	switch {
 	case st.Number != "" || (faceAtBottom && refV < readyBrightness && top < 0.1):
 		st.Kind = Cooling
+		// The layer's edge is the first of two face rows in a row. The search starts below the tip rows, which
+		// hold only a few pixels, and needs two rows so one stray face-colored row doesn't end the layer early.
 		edge := Grid
 		if faceAtBottom {
 			for gy := 2; gy < Grid-1; gy++ {
@@ -185,9 +193,10 @@ func ReadState(img *image.RGBA, d Diamond, digits []GlyphTemplate) State {
 	return st
 }
 
-// matchesFace: the same hue (within 12°), a similar saturation and at least 30% brightness. The saturation band
-// scales with the face: ±0.05 on the pale beige face (0.20), wider on Everspring's red Q, which is shaded from top
-// to bottom. Brightness isn't compared, because a cooling icon's uncovered part is dimmed face.
+// matchesFace reports whether p has the face's color: the same hue (within 12°), a similar saturation and at least
+// 30% brightness. The saturation band is ±30% of the face's, never under ±0.05: ±0.06 on the pale beige face
+// (0.20), wider on Everspring's red Q, which is shaded from top to bottom. Brightness isn't compared with the
+// face's, because a cooling icon's uncovered part is dimmed face.
 func matchesFace(p hsv, refV, refS, refH float64) bool {
 	dh := math.Abs(p.h - refH)
 	if dh > 180 {
@@ -197,11 +206,12 @@ func matchesFace(p hsv, refV, refS, refH float64) bool {
 }
 
 // visible picks the cells of a reading that still show the icon: below a cooling layer's edge, without the
-// cooldown number's cells.
+// cooldown number's cells (15% or more near-white). c is the reading's unshifted signature.
 func visible(c *Cells, st State) mask {
 	var m mask
 	edge := 0
 	if st.Kind == Cooling {
+		// One row past the edge: the edge row is part layer, part face.
 		edge = int(st.Covered*Grid) + 1
 	}
 	for i := range m {

@@ -23,13 +23,14 @@ type Point struct {
 	Y float64 `json:"y"`
 }
 
-// Settings is settings.json. Every field has a default, so older files keep loading.
+// Settings is settings.json. Every field has a default, so older files keep loading. Chip and Commander change only
+// by dragging in move mode or by "Reset positions": saving the page never writes them.
 type Settings struct {
-	ServerAddress string `json:"serverAddress"`
+	ServerAddress string `json:"serverAddress"` // as typed; link.Address turns it into the URL zzz connects to
 	// Password is encrypted for the Windows account (DPAPI) and base64-encoded; never plain text on disk.
 	Password string `json:"password,omitempty"`
-	Name     string `json:"name"`
-	Squad    int    `json:"squad"`
+	Name     string `json:"name"`          // what commanders see, 1–24 characters
+	Squad    int    `json:"squad"`         // 1–8, or 0 for none
 	UID      string `json:"uid,omitempty"` // typed only when reading it off the screen fails
 
 	ShowChip  bool  `json:"showChip"`
@@ -38,11 +39,13 @@ type Settings struct {
 	Chip      Point `json:"chip"`
 	Commander Point `json:"commander"`
 
+	// Hotkeys as hotkey.Parse reads them ("Ctrl+Shift+F10"), each used once.
 	HotkeyCommander string `json:"hotkeyCommander"`
 	HotkeyNextView  string `json:"hotkeyNextView"`
 	HotkeyMove      string `json:"hotkeyMove"`
 	HotkeySnapshot  string `json:"hotkeySnapshot"`
 
+	// Troubleshooting, also switched from the tray.
 	DebugBoxes bool `json:"debugBoxes"`
 	Recorder   bool `json:"recorder"`
 
@@ -74,7 +77,9 @@ func Load(path string) Settings {
 	if err != nil {
 		return s
 	}
+	// Decoding over the defaults keeps them for every field the file lacks.
 	if err := json.Unmarshal(data, &s); err != nil {
+		// Kept so the member's settings aren't lost: the next save replaces settings.json.
 		os.WriteFile(path+".broken", data, 0o600)
 		return Defaults()
 	}
@@ -90,6 +95,8 @@ func (s Settings) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
+	// Write a temporary file, then rename it over settings.json: the rename replaces the file in one step. Callers
+	// must not run two saves at once, since they share the temporary file.
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
@@ -97,7 +104,8 @@ func (s Settings) Save(path string) error {
 	return os.Rename(tmp, path)
 }
 
-// Normalize puts every field back in range.
+// Normalize puts every field back in range: a field out of range takes its default (squad, name and UID become
+// empty). It doesn't check for duplicate hotkeys; Check does, for the page.
 func (s Settings) Normalize() Settings {
 	d := Defaults()
 	if s.Size < 75 || s.Size > 150 {
@@ -115,6 +123,8 @@ func (s Settings) Normalize() Settings {
 	if s.UID != "" && CheckUID(s.UID) != nil {
 		s.UID = ""
 	}
+	// A corner outside 0–98% of the client area would put the overlay (nearly) out of the window, where it can't be
+	// seen or dragged back. Such points are marked here and given their own overlay's default below.
 	for _, p := range []*Point{&s.Chip, &s.Commander} {
 		if p.X < 0 || p.X > 0.98 || p.Y < 0 || p.Y > 0.98 {
 			*p = Point{-1, -1}
@@ -139,6 +149,7 @@ func (s Settings) Normalize() Settings {
 
 // Check reports the first problem with settings typed on the page, in words for the page.
 func (s Settings) Check() error {
+	// An empty address is allowed: the member may not have one from the guild's host yet.
 	if s.ServerAddress != "" {
 		if _, err := link.Address(s.ServerAddress); err != nil {
 			return err
@@ -161,6 +172,7 @@ func (s Settings) Check() error {
 	if s.Opacity < 50 || s.Opacity > 100 {
 		return errors.New("opacity: 50% to 100%")
 	}
+	// Compared parsed, so "ctrl+f10" and "Ctrl+F10" count as the same hotkey.
 	seen := map[hotkey.Hotkey]bool{}
 	for _, h := range []string{s.HotkeyCommander, s.HotkeyNextView, s.HotkeyMove, s.HotkeySnapshot} {
 		k, err := hotkey.Parse(h)
@@ -176,7 +188,7 @@ func (s Settings) Check() error {
 }
 
 // CheckName: 1 to 24 characters, what commanders see. The server refuses the same names (control characters too),
-// so a bad one is caught here rather than at connect time.
+// so a bad one is caught here rather than at connect time. Spaces around the name don't count, as on the server.
 func CheckName(name string) error {
 	n := utf8.RuneCountInString(strings.TrimSpace(name))
 	if n < 1 || n > 24 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
@@ -191,10 +203,4 @@ func CheckUID(uid string) error {
 		return errors.New("UID: 8 to 12 digits")
 	}
 	return nil
-}
-
-// Protector encrypts the password for the Windows account (DPAPI); other systems have none.
-type Protector interface {
-	Protect([]byte) ([]byte, error)
-	Unprotect([]byte) ([]byte, error)
 }

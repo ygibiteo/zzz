@@ -8,21 +8,24 @@ import (
 
 	"github.com/ygibiteo/zzz/internal/hotkey"
 	"github.com/ygibiteo/zzz/internal/overlay"
+	"github.com/ygibiteo/zzz/internal/win"
 )
 
+// The actions hotkeys (and the tray) trigger.
 const (
-	actCommander = "commander"
-	actNextView  = "next-view"
-	actMove      = "move"
-	actSnapshot  = "snapshot"
+	actCommander = "commander" // show or hide the commander view
+	actNextView  = "next-view" // the commander view's next page
+	actMove      = "move"      // move mode on or off
+	actSnapshot  = "snapshot"  // save the next frame's crop for a bug report
 )
 
+// keyEvent is one Raw Input key press or release; vk is the Windows virtual-key code.
 type keyEvent struct {
 	vk   uint16
 	down bool
 }
 
-// onKey runs on the UI thread: it only hands the key over.
+// onKey runs on the UI thread: it only hands the key over, and drops it rather than wait when the worker is behind.
 func (a *app) onKey(vk uint16, down bool) {
 	select {
 	case a.keys <- keyEvent{vk, down}:
@@ -62,10 +65,13 @@ func (a *app) handleKeys(ctx context.Context) {
 		case <-a.rebinds:
 			m = a.matcher()
 		case k := <-a.keys:
+			// Releases matter too: the matcher tracks which modifiers are held.
 			if !k.down {
 				m.Up(k.vk)
 				continue
 			}
+			// Modifiers whose release went to another desktop are let go before this press is matched.
+			m.Sync(win.KeyDown)
 			if act := m.Down(k.vk); act != "" {
 				a.action(act)
 			}
@@ -73,7 +79,8 @@ func (a *app) handleKeys(ctx context.Context) {
 	}
 }
 
-// action runs a hotkey's (or the tray's) action.
+// action runs a hotkey's (or the tray's) action. It may wait for the UI thread (SetMovable), so it runs on the
+// hotkey worker or the tray's goroutine, never on the UI thread.
 func (a *app) action(act string) {
 	switch act {
 	case actCommander:

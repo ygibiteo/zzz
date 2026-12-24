@@ -8,8 +8,8 @@ type Point struct{ X, Y float64 }
 // Layout is where the skill cluster's icons sit in one display mode, measured on 4K, 2K and 1080p captures.
 // Half is an icon's half-diagonal as a share of the client height; the HUD scales with the height.
 type Layout struct {
-	Name              string
-	Q, Special, Guild Point
+	Name              string // as in captures.json and the engine's output
+	Q, Special, Guild Point  // icon centers; Guild is the zero Point where it isn't measured
 	Half              float64
 }
 
@@ -34,7 +34,8 @@ var (
 	}
 )
 
-// Layouts lists the display modes zzz knows, the default first.
+// Layouts lists the display modes zzz knows, the default first: while the layout is unknown, the engine tries them
+// in this order.
 var Layouts = []Layout{Advanced, Simple}
 
 // LayoutByName returns the layout called name, or false.
@@ -57,7 +58,7 @@ type Frame struct {
 	X, Y             int
 }
 
-// Diamond is where the icon at p sits in the frame's image.
+// Diamond is where the icon at p sits in the frame's image. half is a share of the client height, as Layout.Half.
 func (f Frame) Diamond(p Point, half float64) Diamond {
 	return Diamond{
 		CX:   float64(f.X) + p.X*float64(f.ClientW),
