@@ -173,13 +173,15 @@ func (t *Tracker) Step(now time.Time, rd *detect.Reading) Frame {
 
 	if who < 0 {
 		// A martial art no weapon has yet: at start, after a swap to a weapon never seen, or a loadout change.
-		if art := t.identify(now, rd); art != "" {
-			who = t.assign(art)
-		} else {
-			if numbers {
-				t.lastHUD = now
-				return Frame{Waiting: true}
-			}
+		art, pending := t.identify(now, rd)
+		switch {
+		case art != "":
+			who = t.assign(art, now)
+		case pending || numbers:
+			// The HUD is up (a martial art is being confirmed, or cooldown numbers show): wait, without dimming.
+			t.lastHUD = now
+			return Frame{Waiting: true}
+		default:
 			return Frame{}
 		}
 	} else {
@@ -353,16 +355,17 @@ func (t *Tracker) fits(cd countdown, e evidence, now time.Time) bool {
 }
 
 // identify runs the full rule over all martial arts when no icon confirms a weapon: at most once a second, but on
-// every frame while a new one is waiting for its 5 frames. It returns the martial art once it has them.
-func (t *Tracker) identify(now time.Time, rd *detect.Reading) string {
+// every frame while a new one is waiting for its 5 frames. It returns the martial art once it has them; pending says
+// one is on its way.
+func (t *Tracker) identify(now time.Time, rd *detect.Reading) (art string, pending bool) {
 	if t.pendingN == 0 && now.Sub(t.lastFull) < fullEvery {
-		return ""
+		return "", false
 	}
 	t.lastFull = now
 	res := t.lib.Identify(rd.Icons(), nil)
 	if res.Art == "" {
 		t.pendingArt, t.pendingN = "", 0
-		return ""
+		return "", false
 	}
 	if res.Art == t.pendingArt {
 		t.pendingN++
@@ -370,14 +373,14 @@ func (t *Tracker) identify(now time.Time, rd *detect.Reading) string {
 		t.pendingArt, t.pendingN = res.Art, 1
 	}
 	if t.pendingN < identifyFrames {
-		return ""
+		return "", true
 	}
 	t.pendingArt, t.pendingN = "", 0
-	return res.Art
+	return res.Art, false
 }
 
 // assign puts a newly recognized martial art in a slot and returns the slot.
-func (t *Tracker) assign(art string) int {
+func (t *Tracker) assign(art string, now time.Time) int {
 	for i := range t.w {
 		if t.w[i].art == art {
 			return i
@@ -397,8 +400,12 @@ func (t *Tracker) assign(art string) int {
 		if t.w[slotB].art == "" {
 			slot = slotB
 		}
+	case now.Sub(t.lastCounted) < hiddenAfter:
+		// Both slots known and this is neither, with the HUD up all along: the icons changed without a menu, so it
+		// is a swap to the other weapon, which the loadout changed.
+		slot = 1 - max(t.hand, slotA)
 	default:
-		// Both slots known and this is neither: a loadout change replaces the weapon in hand.
+		// Both slots known and this is neither, after a gap (the loadout menu): it replaces the weapon in hand.
 		slot = max(t.hand, slotA)
 	}
 	t.w[slot] = weapon{art: art}

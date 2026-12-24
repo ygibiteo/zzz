@@ -12,6 +12,7 @@ import (
 	"github.com/go-mswin/screencapture"
 	"github.com/ygibiteo/zzz/internal/detect"
 	"github.com/ygibiteo/zzz/internal/engine"
+	"golang.org/x/sys/windows"
 )
 
 // GameProcess is the game client's executable, as TwoTone finds it.
@@ -26,13 +27,17 @@ type Game struct {
 
 // FindGame looks for the game's window: the largest visible one of wwm.exe.
 func FindGame(ctx context.Context) (Game, bool) {
+	pids := gamePIDs()
+	if len(pids) == 0 {
+		return Game{}, false
+	}
 	wins, err := screencapture.Windows(ctx)
 	if err != nil {
 		return Game{}, false
 	}
 	var best screencapture.Window
 	for _, w := range wins {
-		if !strings.EqualFold(w.AppName, GameProcess) || w.Cloaked || (!w.OnScreen && !w.Minimized) {
+		if !pids[uint32(w.PID)] || w.Cloaked || (!w.OnScreen && !w.Minimized) {
 			continue
 		}
 		if w.Bounds.W*w.Bounds.H > best.Bounds.W*best.Bounds.H {
@@ -43,6 +48,30 @@ func FindGame(ctx context.Context) (Game, bool) {
 		return Game{}, false
 	}
 	return geometry(uintptr(best.ID))
+}
+
+// Foreground reports whether hwnd is the window in front. It is cheap, unlike FindGame.
+func Foreground(hwnd uintptr) bool {
+	fg, _, _ := procGetForegroundWindow.Call()
+	return hwnd != 0 && fg == hwnd
+}
+
+// gamePIDs lists the game's processes from a process snapshot, which names every process even when zzz isn't
+// elevated; reading a window's executable needs to open its process, which a non-elevated zzz can't do to the game.
+func gamePIDs() map[uint32]bool {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(snap)
+	pids := map[uint32]bool{}
+	e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), GameProcess) {
+			pids[e.ProcessID] = true
+		}
+	}
+	return pids
 }
 
 // geometry reads a window's client area in screen pixels.
@@ -61,9 +90,8 @@ func geometry(hwnd uintptr) (Game, bool) {
 	}
 	var origin point
 	procClientToScreen.Call(hwnd, uintptr(unsafe.Pointer(&origin)))
-	fg, _, _ := procGetForegroundWindow.Call()
 	g.ClientX, g.ClientY, g.ClientW, g.ClientH = int(origin.X), int(origin.Y), int(cr.Right), int(cr.Bottom)
-	g.Foreground = fg == hwnd
+	g.Foreground = Foreground(hwnd)
 	return g, true
 }
 

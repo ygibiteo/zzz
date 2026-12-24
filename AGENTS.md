@@ -50,7 +50,10 @@ Everything except `internal/win` and `cmd/zzz`'s `*_windows.go` is plain Go and 
 - **Hotkeys come from Raw Input**, not `RegisterHotKey`, which doesn't fire with the game in front. The manifest
   asks for administrator rights because the game runs elevated. zzz reads no gameplay keys and sends no input.
 - **One goroutine owns the engine and tracker; capture never waits for detection, detection never waits for the
-  network** (the link keeps only the newest state). The UI thread only draws and hands keys over.
+  network** (the link keeps only the newest state). The UI thread only draws and hands keys over; never call
+  `UI.DoWait` from it.
+- **Settings change only through `app.update`**, which touches its caller's fields under the lock; the settings page
+  never writes positions, so a page loaded before a drag can't undo it.
 - Coordinates are shares of the game's client area; only 16:9 is supported.
 
 ## Checks

@@ -36,6 +36,17 @@ func active(art string) func(track.View) string {
 	}
 }
 
+// slots checks both weapons and which one is in hand.
+func slots(a, b, inHand string) func(track.View) string {
+	return func(v track.View) string {
+		if v.Weapons[0].Art == a && v.Weapons[1].Art == b && v.Active == inHand {
+			return ""
+		}
+		return fmt.Sprintf("want A %s, B %s, %s in hand; got A %s, B %s, %q in hand", a, b, inHand,
+			v.Weapons[0].Art, v.Weapons[1].Art, v.Active)
+	}
+}
+
 func hidden(v track.View) string {
 	if v.HUDHidden {
 		return ""
@@ -77,6 +88,18 @@ var sequences = []sequence{
 		{"art-nameless-sword", 1.5, active("nameless-sword")},
 		{"ma-q-cooling", 1, active("nameless-sword")},
 		{"ma-no-endurance", 1, active("nameless-sword")},
+	}},
+	{"a loadout change after a menu replaces the weapon in hand", []seqStep{
+		{"art-nameless-sword", 1.5, active("nameless-sword")},
+		{"art-strategic-sword", 1.5, slots("nameless-sword", "strategic-sword", "B")},
+		{"", 3, hidden},
+		{"art-panacea-fan", 2, slots("nameless-sword", "panacea-fan", "B")},
+	}},
+	{"a swap to a weapon the loadout changed goes to the other slot", []seqStep{
+		{"art-nameless-sword", 1.5, active("nameless-sword")},
+		{"art-strategic-sword", 1.5, slots("nameless-sword", "strategic-sword", "B")},
+		{"art-nameless-sword", 0.5, slots("nameless-sword", "strategic-sword", "A")},
+		{"art-panacea-fan", 2.5, slots("nameless-sword", "panacea-fan", "B")},
 	}},
 }
 

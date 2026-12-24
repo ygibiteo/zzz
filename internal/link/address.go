@@ -23,7 +23,8 @@ func Address(typed string) (string, error) {
 		if i := strings.IndexAny(host, "/?"); i >= 0 {
 			host = host[:i]
 		}
-		if local(hostOnly(host)) {
+		// A server reached by IP or local name rarely has a TLS certificate for it; a domain usually does.
+		if h := hostOnly(host); local(h) || net.ParseIP(h) != nil {
 			if _, _, err := net.SplitHostPort(host); err != nil {
 				s = strings.Replace(s, host, net.JoinHostPort(strings.Trim(host, "[]"), DefaultPort), 1)
 			}

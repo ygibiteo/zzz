@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ygibiteo/zzz/internal/hotkey"
@@ -49,10 +50,11 @@ type Settings struct {
 	LastArts [2]string `json:"lastArts"`
 }
 
-// Default positions: the chip above the skill cluster, the commander view on the right side between the
-// top-right icons and the Mystic Skill wheels (x 74–98%, y 12–50%).
+// Default positions: the chip above the skill cluster, clear of it in both display modes even with three lines
+// (Simple mode's Special starts at y 0.76), the commander view on the right side between the top-right icons and the
+// Mystic Skill wheels (x 74–98%, y 12–50%).
 var (
-	DefaultChip      = Point{0.745, 0.79}
+	DefaultChip      = Point{0.745, 0.70}
 	DefaultCommander = Point{0.74, 0.12}
 )
 
@@ -173,10 +175,11 @@ func (s Settings) Check() error {
 	return nil
 }
 
-// CheckName: 1 to 24 characters, what commanders see.
+// CheckName: 1 to 24 characters, what commanders see. The server refuses the same names (control characters too),
+// so a bad one is caught here rather than at connect time.
 func CheckName(name string) error {
 	n := utf8.RuneCountInString(strings.TrimSpace(name))
-	if n < 1 || n > 24 {
+	if n < 1 || n > 24 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return errors.New("name: 1 to 24 characters")
 	}
 	return nil

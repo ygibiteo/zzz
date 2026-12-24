@@ -42,8 +42,9 @@ type app struct {
 
 	keys      chan keyEvent
 	snapshots chan struct{}
-	binds     chan map[string]string
+	rebinds   chan struct{} // the hotkeys changed in settings
 
+	saveMu      sync.Mutex // one settings.json write at a time
 	mu          sync.Mutex
 	set         settings.Settings
 	password    string // decrypted; in memory only
@@ -88,7 +89,7 @@ func main() {
 func start(dir string) (*app, error) {
 	ctx, quit := context.WithCancel(context.Background())
 	a := &app{ctx: ctx, quit: quit, dir: dir, admin: win.IsAdmin(), keys: make(chan keyEvent, 64),
-		snapshots: make(chan struct{}, 1), binds: make(chan map[string]string, 1), arts: overlay.Arts{}}
+		snapshots: make(chan struct{}, 1), rebinds: make(chan struct{}, 1), arts: overlay.Arts{}}
 	var err error
 	if a.lib, err = icons.Library(); err != nil {
 		return nil, err
@@ -115,11 +116,13 @@ func start(dir string) (*app, error) {
 		return nil, err
 	}
 	for _, o := range []**win.Overlay{&a.chip, &a.commander, &a.debugBox} {
-		if *o, err = a.ui.NewOverlay(""); err != nil {
+		if *o, err = a.ui.NewOverlay(); err != nil {
 			return nil, err
 		}
+		if !(*o).Excluded {
+			log.Print("Windows can't leave zzz's overlays out of captures (it needs Windows 10 2004 or later); keep them off the skill cluster")
+		}
 	}
-	a.chip.Name, a.commander.Name, a.debugBox.Name = "chip", "commander", "debug"
 
 	a.link = link.New()
 	a.applyLink()
@@ -128,7 +131,6 @@ func start(dir string) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.sendBinds()
 	go a.supervise("detection", a.detect)
 	go a.supervise("overlays", a.render)
 	go a.supervise("hotkeys", a.handleKeys)
@@ -211,14 +213,22 @@ func (a *app) applyLink() {
 	a.link.SetConfig(link.Config{URL: s.ServerAddress, Password: pw, Name: s.Name, Squad: s.Squad, UID: uid, App: version})
 }
 
-// save writes the settings and applies them.
-func (a *app) save(s settings.Settings) error {
+// update changes the settings, saves and applies them. Every change goes through it and touches only its own
+// fields under the lock, so the page, the tray, a drag and the weapons' hint can't undo each other.
+func (a *app) update(change func(*settings.Settings)) error {
 	a.mu.Lock()
-	a.set = s
+	change(&a.set)
+	a.set = a.set.Normalize()
 	a.mu.Unlock()
-	err := s.Save(a.settingsPath())
+	// Writes are serialized and always write the newest settings.
+	a.saveMu.Lock()
+	err := a.settings().Save(a.settingsPath())
+	a.saveMu.Unlock()
+	if err != nil {
+		log.Printf("saving settings: %v", err)
+	}
 	a.applyLink()
-	a.sendBinds()
+	a.rebind()
 	return err
 }
 
@@ -259,36 +269,36 @@ func (a *app) pageView() settings.View {
 	return v
 }
 
+// pageSave applies the fields the page edits. Positions (dragged), the weapons' hint and the stored password stay
+// as they are, so a page loaded before a drag can't put an overlay back.
 func (a *app) pageSave(f settings.Form) error {
-	if err := f.Settings.Check(); err != nil {
+	p := f.Settings
+	if err := p.Check(); err != nil {
 		return err
 	}
-	cur := a.settings()
-	next := f.Settings
-	// The page never sees the stored password, the hint or the positions' history; keep them.
-	next.Password, next.LastArts = cur.Password, cur.LastArts
-	if f.Password != nil {
-		next.Password = ""
-		if *f.Password != "" {
-			blob, err := win.DPAPI{}.Protect([]byte(*f.Password))
-			if err != nil {
-				return fmt.Errorf("can't encrypt the password: %w", err)
-			}
-			next.Password = base64.StdEncoding.EncodeToString(blob)
+	stored := ""
+	if f.Password != nil && *f.Password != "" {
+		blob, err := win.DPAPI{}.Protect([]byte(*f.Password))
+		if err != nil {
+			return fmt.Errorf("can't encrypt the password: %w", err)
 		}
-		a.mu.Lock()
-		a.password = *f.Password
-		a.mu.Unlock()
+		stored = base64.StdEncoding.EncodeToString(blob)
 	}
-	return a.save(next)
+	return a.update(func(s *settings.Settings) {
+		s.ServerAddress, s.Name, s.Squad, s.UID = p.ServerAddress, p.Name, p.Squad, p.UID
+		s.ShowChip, s.Size, s.Opacity = p.ShowChip, p.Size, p.Opacity
+		s.HotkeyCommander, s.HotkeyNextView, s.HotkeyMove, s.HotkeySnapshot = p.HotkeyCommander, p.HotkeyNextView, p.HotkeyMove, p.HotkeySnapshot
+		s.DebugBoxes, s.Recorder = p.DebugBoxes, p.Recorder
+		if f.Password != nil {
+			s.Password, a.password = stored, *f.Password
+		}
+	})
 }
 
 func (a *app) pageAction(name string) error {
 	switch name {
 	case "reset-positions":
-		s := a.settings()
-		s.Chip, s.Commander = settings.DefaultChip, settings.DefaultCommander
-		return a.save(s)
+		return a.update(func(s *settings.Settings) { s.Chip, s.Commander = settings.DefaultChip, settings.DefaultCommander })
 	case "snapshot":
 		a.snapshot()
 		return nil
@@ -378,15 +388,11 @@ func (a *app) trayReady() {
 			case <-cmd.ClickedCh:
 				a.action(actCommander)
 			case <-dbg.ClickedCh:
-				s := a.settings()
-				s.DebugBoxes = !s.DebugBoxes
-				a.save(s)
-				setChecked(dbg, s.DebugBoxes)
+				a.update(func(s *settings.Settings) { s.DebugBoxes = !s.DebugBoxes })
+				setChecked(dbg, a.settings().DebugBoxes)
 			case <-rec.ClickedCh:
-				s := a.settings()
-				s.Recorder = !s.Recorder
-				a.save(s)
-				setChecked(rec, s.Recorder)
+				a.update(func(s *settings.Settings) { s.Recorder = !s.Recorder })
+				setChecked(rec, a.settings().Recorder)
 			case <-quit.ClickedCh:
 				systray.Quit()
 				return

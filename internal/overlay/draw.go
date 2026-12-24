@@ -52,7 +52,8 @@ var (
 	faceMu    sync.Mutex
 )
 
-// facesFor returns the fonts at a pixel size, cached: the overlays redraw often at a few sizes.
+// facesFor returns the fonts at a pixel size, cached: the overlays redraw often at a few sizes. A face keeps
+// scratch buffers, so only one goroutine may draw text at a time (the app's overlay worker).
 func facesFor(px float64) faces {
 	fontsOnce.Do(func() {
 		regular, _ = opentype.Parse(goregular.TTF)

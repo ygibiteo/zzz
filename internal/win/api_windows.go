@@ -16,7 +16,6 @@ var (
 
 	procRegisterClassExW          = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW           = user32.NewProc("CreateWindowExW")
-	procDestroyWindow             = user32.NewProc("DestroyWindow")
 	procDefWindowProcW            = user32.NewProc("DefWindowProcW")
 	procGetMessageW               = user32.NewProc("GetMessageW")
 	procTranslateMessage          = user32.NewProc("TranslateMessage")
@@ -38,6 +37,7 @@ var (
 	procGetRawInputData           = user32.NewProc("GetRawInputData")
 	procGetDC                     = user32.NewProc("GetDC")
 	procReleaseDC                 = user32.NewProc("ReleaseDC")
+	procLoadCursorW               = user32.NewProc("LoadCursorW")
 	procMessageBoxW               = user32.NewProc("MessageBoxW")
 	procSetProcessDpiAwarenessCtx = user32.NewProc("SetProcessDpiAwarenessContext")
 
@@ -51,11 +51,13 @@ var (
 )
 
 const (
-	wmMove         = 0x0003
-	wmNCHitTest    = 0x0084
-	wmInput        = 0x00FF
-	wmExitSizeMove = 0x0232
-	wmApp          = 0x8000
+	wmNCHitTest     = 0x0084
+	wmInput         = 0x00FF
+	wmEnterSizeMove = 0x0231
+	wmExitSizeMove  = 0x0232
+	wmApp           = 0x8000
+
+	idcSizeAll = 32646
 
 	wsPopup         = 0x80000000
 	wsExTopmost     = 0x00000008

@@ -153,12 +153,13 @@ One goroutine owns the tracker. Each frame's reading is turned into evidence per
    about end − now + 0.5; readings can be 0.5 s old) and the layer's edge within 0.15 of 1.25·left/total − 0.125. A
    number that fits neither weapon (a misread, a cooldown cut short or never seen) makes the frame wait. A sudden change
    alone is never taken as a swap: a misread looks the same.
-3. **Waiting.** Q and Special visible but unable to tell (covered, numbers unfit): no reading changes, and the HUD
-   still counts as up (no dimming).
+3. **Waiting.** Q and Special visible but unable to tell (covered, numbers unfit), or a new martial art being
+   confirmed: no reading changes, and the HUD still counts as up (no dimming).
 4. **New or changed martial art.** When no icon confirms a weapon, the full rule runs over all martial arts at most
    once a second, and on every frame while one is pending. The same martial art in 5 frames in a row is assigned: the
-   first one to slot A (or B if last session's B), a weapon never seen to the empty slot, and with both slots known a
-   new one replaces the weapon in hand (a loadout change). A non-match never replaces a weapon.
+   first one to slot A (or B if last session's B), a weapon never seen to the empty slot. With both slots known, a new
+   one after a gap in the HUD (the loadout menu) replaces the weapon in hand; with the HUD up all along it can only be
+   a swap, so it replaces the other weapon (the loadout changed it too). A non-match never replaces a weapon.
 5. **Swaps.** The other weapon shown on 3 counted frames in a row; readings wait meanwhile. Both weapons' guild
    skills become estimates until read again.
 6. **The guild skill** (weapon in hand, Guild War only), each reading needing 2 counted frames in a row:
@@ -199,7 +200,8 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
 | A number misread, or a cooldown zzz never saw start | The numbers fit neither weapon: readings wait until an icon uncovers. Late, never on the wrong weapon. |
 | An effect flash over the guild skill | One odd frame changes nothing (2 frames needed). |
 | HUD blinking | Frames that don't count are skipped; dimming needs 2 s. |
-| Loadout change mid-match | Icons match neither weapon; the full rule picks the new martial art in 5 frames; it replaces the weapon in hand. The other slot keeps its martial art (estimated) until seen. |
+| Loadout change mid-match | Icons match neither weapon; the full rule picks the new martial art in 5 frames. After the loadout menu it replaces the weapon in hand; the other slot keeps its martial art (estimated) until seen, and a later swap to it, if the loadout changed it too, replaces that slot. |
+| zzz not running as administrator | It finds and reads the game, but Windows keeps hotkeys from it while the game is in front; the chip says so. |
 | Two weapons with look-alike Specials | The Special can't tell them apart; the Q (or countdowns) does. |
 | Outside Guild War | Weapons recognized, "not in Guild War", no guild skill states. |
 | Simple display mode | Recognized; no guild skill (its spot isn't measured): the chip says to switch to Advanced. |
@@ -216,21 +218,28 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
 - **Process.** Administrator (the manifest, `winres/winres.json`, as `cmd/zzz/rsrc_windows_amd64.syso`), because the
   game runs elevated and Windows only lets an elevated app read its keys. Per-monitor DPI aware v2, so coordinates
   are physical pixels. One instance per session (mutex `Local\zzz-guild-war-skills`).
-- **Game window.** The largest visible window of `wwm.exe`, looked up every 2 s; its client area via
-  `GetClientRect` and `ClientToScreen`.
+- **Game window.** The largest visible window of a `wwm.exe` process, looked up every 2 s. Processes come from a
+  process snapshot, which names the elevated game even when zzz isn't elevated. The client area via `GetClientRect`
+  and `ClientToScreen`.
 - **Capture.** Desktop Duplication (`go-mswin/screencapture`) on the display holding the client area's center,
   capped at 10 fps; it delivers frames only when the screen changes. Only the regions of §3 are copied (BGRA to
   RGBA). A frame is borrowed until the next one, so the last crops are kept; a crop older than 2 s no longer counts.
 - **Frame rate.** 10 a second; 2 when the game is closed, minimized or in the background, or the HUD is hidden after
   the weapons are known (before that, recognizing needs full speed).
 - **Overlays.** Layered windows: topmost, click-through, never focused, no taskbar entry, and excluded from capture
-  (`WDA_EXCLUDEFROMCAPTURE`) so zzz never reads its own drawing. Positions are shares of the client area (they
-  follow the window); move mode (`Ctrl+F10`) makes them draggable and saves where they're dropped.
+  (`WDA_EXCLUDEFROMCAPTURE`) so zzz never reads its own drawing (a Windows that refuses is logged). They show only
+  while the game is in front (move mode excepted), and hide while it is minimized or closed. Positions are shares
+  of the client area (they follow the window); move mode (`Ctrl+F10`) makes them draggable, keeps a dragged one
+  where the mouse puts it, and saves where it's dropped. The chip's default (x 0.745, y 0.70) clears the skill
+  cluster in both display modes.
 - **Hotkeys.** Raw Input (`RIDEV_INPUTSINK`) on a hidden window, matched with exact modifiers
   (`internal/hotkey`); `RegisterHotKey` doesn't fire while the game is in front. The keys also reach the game.
 - **Threads.** The UI thread owns the windows; the detection, overlay and hotkey workers run apart and are restarted
-  after a crash; the tray runs on the main thread. Capture never waits for detection; detection never waits for the
-  network (the link keeps only the newest state).
+  after a crash (the hotkey worker rebuilds its hotkeys from settings each time); the tray runs on the main thread.
+  Capture never waits for detection; detection never waits for the network (the link keeps only the newest state).
+- **Settings changes** all go through one function that changes only its own fields under a lock and writes the file
+  one at a time: the page (its fields only, never positions), the tray, a drag and the weapons' hint can't undo each
+  other.
 - **Files** in `%AppData%\zzz`: `settings.json`, `logs\zzz.log` (1 MB, 2 kept; repeated errors once a minute with a
   count), `snapshots\`, `recordings\` (twice a second while on, newest 500 MB), `unknown-icons\` (once a minute per
   slot, newest 400 files).
@@ -238,7 +247,7 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
 ## 9. The connection (`internal/link`)
 
 - **Address.** A full `ws://` or `wss://` URL is used as typed (`http(s)://` becomes `ws(s)://`). Without a scheme,
-  IP addresses, `localhost` and `.local` names get `ws://` (port 8787 if none), everything else `wss://`; the path
+  any IP address, `localhost` and `.local` names get `ws://` (port 8787 if none), everything else `wss://`; the path
   defaults to `/ws`. The settings page warns when `ws://` leaves the local network (not loopback, private,
   link-local, Tailscale's 100.64/10 or `.local`).
 - **Session.** Dial (10 s), `hello`, `welcome` within 5 s (its `serverNow` sets the clock offset; every server message
@@ -292,7 +301,7 @@ Sizes are designed for 1440 px and scaled by client height × the size setting; 
 | Show my chip | on | |
 | Size | 100% | 75–150% |
 | Opacity | 90% | 50–100% |
-| Positions | chip 0.745, 0.79; commander 0.74, 0.12 | dragged in move mode; "Reset positions" |
+| Positions | chip 0.745, 0.70; commander 0.74, 0.12 | dragged in move mode; "Reset positions" |
 | Hotkeys | F10, Shift+F10, Ctrl+F10, Ctrl+Shift+F10 | letters, digits, F1–F24 and named keys, with Ctrl/Alt/Shift/Win; no duplicates |
 | Debug boxes, Recorder | off | also in the tray |
 
@@ -306,7 +315,8 @@ rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites ca
   2. each state capture with its own look removed is right or unknown, never wrong; 3. each martial art removed
   leaves its crops unknown; 4. synthetic cooldown layers at 50% and 60% are right or unknown, never wrong; 5.
   scripted sequences through the engine (start, a weapon never seen, swaps both ways, HUD hidden and back, Guild War,
-  a covered Q next to a confirming Special) end as scripted. Also fails when `library.json` is stale.
+  a covered Q next to a confirming Special, a loadout change after a menu, a swap to a weapon the loadout changed)
+  end as scripted. Also fails when `library.json` is stale.
 - `go run ./cmd/replay -time testdata`: the per-frame costs of §4.9.
 - `go run ./cmd/iconlib crop -src <folders>` cuts crops from the maintainer's full screenshots; `digits` builds the
   font from a UID line passed on the command line; `library` rebuilds `library.json`.

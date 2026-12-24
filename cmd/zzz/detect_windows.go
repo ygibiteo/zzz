@@ -11,6 +11,7 @@ import (
 	"github.com/ygibiteo/zzz/internal/detect"
 	"github.com/ygibiteo/zzz/internal/engine"
 	"github.com/ygibiteo/zzz/internal/recorder"
+	"github.com/ygibiteo/zzz/internal/settings"
 	"github.com/ygibiteo/zzz/internal/win"
 )
 
@@ -61,7 +62,7 @@ func (a *app) detect(ctx context.Context) {
 		// Nothing to read: no game, the game in the background, or the HUD hidden (map, death) once the weapons are
 		// known. Before that, recognizing needs 5 frames in a row within one layout's 2 s try, so full speed.
 		known := out.View.Weapons[0].Art != "" || out.View.Weapons[1].Art != ""
-		if (!readable || !game.Foreground || (known && out.View.HUDHidden)) && n%slowEvery != 0 {
+		if (!readable || !win.Foreground(game.Hwnd) || (known && out.View.HUDHidden)) && n%slowEvery != 0 {
 			continue
 		}
 
@@ -109,9 +110,7 @@ func (a *app) detect(ctx context.Context) {
 		if arts := eng.Arts(); arts != lastArts {
 			lastArts = arts
 			log.Printf("weapons: A %q, B %q", arts[0], arts[1])
-			s := a.settings()
-			s.LastArts = arts
-			a.save(s)
+			a.update(func(s *settings.Settings) { s.LastArts = arts })
 		}
 		a.record(rec, in, out, game)
 	}

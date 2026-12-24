@@ -30,32 +30,37 @@ func (a *app) onKey(vk uint16, down bool) {
 	}
 }
 
-// sendBinds gives the hotkey worker the current hotkeys.
-func (a *app) sendBinds() {
-	s := a.settings()
-	b := map[string]string{s.HotkeyCommander: actCommander, s.HotkeyNextView: actNextView, s.HotkeyMove: actMove, s.HotkeySnapshot: actSnapshot}
+// rebind tells the hotkey worker the hotkeys may have changed. It never blocks: one pending signal is enough.
+func (a *app) rebind() {
 	select {
-	case <-a.binds:
+	case a.rebinds <- struct{}{}:
 	default:
 	}
-	a.binds <- b
 }
 
-// handleKeys is the hotkey worker: it owns the matcher.
+// matcher builds a matcher for the hotkeys in settings.
+func (a *app) matcher() *hotkey.Matcher {
+	s := a.settings()
+	binds := map[hotkey.Hotkey]string{}
+	for text, act := range map[string]string{s.HotkeyCommander: actCommander, s.HotkeyNextView: actNextView,
+		s.HotkeyMove: actMove, s.HotkeySnapshot: actSnapshot} {
+		if h, err := hotkey.Parse(text); err == nil {
+			binds[h] = act
+		}
+	}
+	return hotkey.NewMatcher(binds)
+}
+
+// handleKeys is the hotkey worker: it owns the matcher, built from settings when it starts (again, after a crash)
+// and whenever they change.
 func (a *app) handleKeys(ctx context.Context) {
-	m := hotkey.NewMatcher(nil)
+	m := a.matcher()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case b := <-a.binds:
-			binds := map[hotkey.Hotkey]string{}
-			for text, act := range b {
-				if h, err := hotkey.Parse(text); err == nil {
-					binds[h] = act
-				}
-			}
-			m = hotkey.NewMatcher(binds)
+		case <-a.rebinds:
+			m = a.matcher()
 		case k := <-a.keys:
 			if !k.down {
 				m.Up(k.vk)

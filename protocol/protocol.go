@@ -69,6 +69,8 @@ type State struct {
 	Weapons    []Weapon `json:"weapons"` // always 2
 }
 
+// Weapon is one of the member's two weapons and its Guild War skill. Times are relative (milliseconds from when the
+// message was sent), so the client's clock doesn't matter.
 type Weapon struct {
 	Slot        string `json:"slot"`       // "A" or "B"
 	MartialArt  string `json:"martialArt"` // an id from martial-arts.json; "" until recognized
@@ -126,6 +128,7 @@ type Left struct {
 	ID string `json:"id"`
 }
 
+// MemberView is a member as watchers see it: its last state with times turned into the server's clock.
 type MemberView struct {
 	ID    string `json:"id"` // random, assigned by the server for its run; nothing derived from the UID
 	Name  string `json:"name"`
@@ -140,16 +143,19 @@ type MemberView struct {
 	Weapons    []WeaponView `json:"weapons"`
 }
 
+// WeaponView is a Weapon as watchers see it. A cooling skill whose ReadyAt has passed is ready, though nobody has
+// seen it yet.
 type WeaponView struct {
 	Slot       string `json:"slot"`
 	MartialArt string `json:"martialArt"`
 	Status     Status `json:"status"`
-	ReadyAt    int64  `json:"readyAt,omitempty"`
-	Estimated  bool   `json:"estimated"`
+	ReadyAt    int64  `json:"readyAt,omitempty"` // cooling only: server Unix ms when it is ready again
+	Estimated  bool   `json:"estimated"`         // off-hand, HUD hidden, or the member offline
 }
 
+// CastView is one entry of the recent-casts feed.
 type CastView struct {
 	ID         string `json:"id"` // the member
 	MartialArt string `json:"martialArt"`
-	At         int64  `json:"at"`
+	At         int64  `json:"at"` // server Unix ms
 }

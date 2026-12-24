@@ -34,7 +34,9 @@ func (a *app) render(ctx context.Context) {
 		a.mu.Lock()
 		game, gameOK, commanderOn, view, moving, region := a.game, a.gameOK, a.commanderOn, a.view, a.moving, a.region
 		a.mu.Unlock()
-		if !gameOK || game.Minimized || game.ClientH == 0 {
+		// Overlays are topmost: over another app (the settings page, a browser) they'd be in the way. Move mode
+		// keeps them, since dragging may happen with another window in front.
+		if !gameOK || game.Minimized || game.ClientH == 0 || (!win.Foreground(game.Hwnd) && !moving) {
 			a.chip.Hide()
 			a.commander.Hide()
 			a.debugBox.Hide()
@@ -115,15 +117,15 @@ func (a *app) onMoved(o *win.Overlay, x, y int) {
 		return
 	}
 	p := settings.Point{X: float64(x-game.ClientX) / float64(game.ClientW), Y: float64(y-game.ClientY) / float64(game.ClientH)}
-	s := a.settings()
-	switch o {
-	case a.chip:
-		s.Chip = p
-	case a.commander:
-		s.Commander = p
-	default:
+	if o != a.chip && o != a.commander {
 		return
 	}
-	// The UI thread called this; saving touches the disk and the link, so it happens elsewhere.
-	go a.save(s.Normalize())
+	// The UI thread called this; saving touches the disk, so it happens elsewhere.
+	go a.update(func(s *settings.Settings) {
+		if o == a.chip {
+			s.Chip = p
+		} else {
+			s.Commander = p
+		}
+	})
 }

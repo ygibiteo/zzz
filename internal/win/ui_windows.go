@@ -25,14 +25,16 @@ type UI struct {
 }
 
 // Overlay is one layered window: topmost, click-through unless movable, never focused, left out of captures.
+// Its fields other than Excluded belong to the UI thread.
 type Overlay struct {
-	ui      *UI
-	hwnd    uintptr
-	Name    string
-	movable bool
-	shown   bool
-	x, y    int
-	w, h    int
+	ui       *UI
+	hwnd     uintptr
+	movable  bool
+	dragging bool // between the start and end of a drag in move mode
+	shown    bool
+	// Excluded is false when Windows refused to leave the window out of captures (before Windows 10 2004): zzz
+	// could then read its own drawing if the overlay were moved over the skill cluster.
+	Excluded bool
 }
 
 var (
@@ -59,7 +61,9 @@ func (u *UI) loop(ready chan<- error) {
 	wndProcOnce.Do(func() { wndProcPtr = windows.NewCallback(wndProc) })
 	name, _ := windows.UTF16PtrFromString(className)
 	inst, _, _ := procGetModuleHandleW.Call(0)
-	wc := wndClassEx{WndProc: wndProcPtr, Instance: inst, ClassName: name}
+	// Overlays only take the mouse in move mode, so their cursor is the four-way arrow of dragging.
+	cursor, _, _ := procLoadCursorW.Call(0, idcSizeAll)
+	wc := wndClassEx{WndProc: wndProcPtr, Instance: inst, Cursor: cursor, ClassName: name}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	if r, _, err := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
 		ready <- errors.New("registering the window class: " + err.Error())
@@ -101,7 +105,7 @@ func (u *UI) Do(f func()) {
 	}
 }
 
-// DoWait runs f on the UI thread and waits for it.
+// DoWait runs f on the UI thread and waits for it. Never call it from the UI thread.
 func (u *UI) DoWait(f func()) {
 	done := make(chan struct{})
 	u.calls <- func() {
@@ -131,13 +135,17 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		if o := u.overlay(hwnd); o != nil && o.movable {
 			return htCaption
 		}
+	case wmEnterSizeMove:
+		if o := u.overlay(hwnd); o != nil {
+			o.dragging = true
+		}
 	case wmExitSizeMove:
 		if o := u.overlay(hwnd); o != nil {
+			o.dragging = false
 			var r rect
 			procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
-			o.x, o.y = int(r.Left), int(r.Top)
 			if u.onMoved != nil {
-				u.onMoved(o, o.x, o.y)
+				u.onMoved(o, int(r.Left), int(r.Top))
 			}
 		}
 	}
@@ -153,26 +161,28 @@ func (u *UI) overlay(hwnd uintptr) *Overlay {
 
 // rawInput reads one keyboard event. The caller still passes the message on to DefWindowProc.
 func (u *UI) rawInput(handle uintptr) {
-	var buf [64]byte
-	n := uint32(len(buf))
+	// uint64s keep the buffer pointer-aligned, as the RAWINPUT structure needs; a keyboard event is 40 bytes.
+	var buf [8]uint64
+	n := uint32(unsafe.Sizeof(buf))
 	hdr := uint32(unsafe.Sizeof(rawInputHeader{}))
-	if r, _, _ := procGetRawInputData.Call(handle, ridInput, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), uintptr(hdr)); int32(r) <= 0 {
+	got, _, _ := procGetRawInputData.Call(handle, ridInput, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), uintptr(hdr))
+	if int32(got) <= 0 || uint32(got) < hdr+uint32(unsafe.Sizeof(rawKeyboard{})) {
 		return
 	}
 	h := (*rawInputHeader)(unsafe.Pointer(&buf[0]))
-	if h.Type != rimTypeKeyboard || n < hdr+uint32(unsafe.Sizeof(rawKeyboard{})) {
+	if h.Type != rimTypeKeyboard {
 		return
 	}
-	k := (*rawKeyboard)(unsafe.Pointer(&buf[hdr]))
+	k := (*rawKeyboard)(unsafe.Add(unsafe.Pointer(&buf[0]), hdr))
 	if k.VKey == 0 || k.VKey == 0xFF || u.onKey == nil {
 		return
 	}
 	u.onKey(k.VKey, k.Flags&riKeyBreak == 0)
 }
 
-// NewOverlay creates a hidden overlay window. Call it from any goroutine.
-func (u *UI) NewOverlay(name string) (*Overlay, error) {
-	o := &Overlay{ui: u, Name: name}
+// NewOverlay creates a hidden overlay window. Call it from any goroutine but the UI thread.
+func (u *UI) NewOverlay() (*Overlay, error) {
+	o := &Overlay{ui: u}
 	var err error
 	u.DoWait(func() {
 		cls, _ := windows.UTF16PtrFromString(className)
@@ -184,8 +194,8 @@ func (u *UI) NewOverlay(name string) (*Overlay, error) {
 			return
 		}
 		// zzz reads the screen it draws on; its own windows must never be read back as the HUD.
-		procSetWindowDisplayAffinity.Call(hwnd, wdaExcluded)
-		o.hwnd = hwnd
+		r, _, _ := procSetWindowDisplayAffinity.Call(hwnd, wdaExcluded)
+		o.hwnd, o.Excluded = hwnd, r != 0
 		u.mu.Lock()
 		u.overlays[hwnd] = o
 		u.mu.Unlock()
@@ -226,10 +236,14 @@ func (o *Overlay) show(img *image.RGBA, x, y int) {
 	old, _, _ := procSelectObject.Call(mem, bmp)
 	defer procSelectObject.Call(mem, old)
 	pos, sz, src := point{int32(x), int32(y)}, size{int32(w), int32(h)}, point{}
+	// While the member drags it, the overlay stays where the mouse puts it: no position keeps the current one.
+	ppos := uintptr(unsafe.Pointer(&pos))
+	if o.dragging {
+		ppos = 0
+	}
 	blend := blendFunction{SourceConstantAlpha: 255, AlphaFormat: acSrcAlpha}
-	procUpdateLayeredWindow.Call(o.hwnd, screen, uintptr(unsafe.Pointer(&pos)), uintptr(unsafe.Pointer(&sz)), mem,
+	procUpdateLayeredWindow.Call(o.hwnd, screen, ppos, uintptr(unsafe.Pointer(&sz)), mem,
 		uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), ulwAlpha)
-	o.x, o.y, o.w, o.h = x, y, w, h
 	if !o.shown {
 		procShowWindow.Call(o.hwnd, swShowNoActivate)
 		o.shown = true
@@ -246,9 +260,10 @@ func (o *Overlay) Hide() {
 	})
 }
 
-// SetMovable makes the overlay draggable (it takes the mouse) or click-through again.
+// SetMovable makes the overlay draggable (it takes the mouse) or click-through again. It waits for the UI thread:
+// unlike a drawing, a lost switch wouldn't be redone.
 func (o *Overlay) SetMovable(on bool) {
-	o.ui.Do(func() {
+	o.ui.DoWait(func() {
 		o.movable = on
 		style, _, _ := procGetWindowLongPtrW.Call(o.hwnd, uintptr(gwlExStyle))
 		if on {
