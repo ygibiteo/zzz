@@ -57,6 +57,12 @@ type Expect struct {
 	Art           string `json:"art"` // a martial art id, or "" when nothing on screen can tell
 	QNumber       string `json:"qNumber,omitempty"`
 	SpecialNumber string `json:"specialNumber,omitempty"`
+	// Guild, when set, is the state the guild skill's spot must read as (ready, cooling, unavailable, none), with
+	// GuildNumber its number. GuildFace says whether the spot shows the guild skill's own face (detect.GuildFace);
+	// it is checked on every crop whose layout has the spot, so anything else that shows there must not pass.
+	Guild       string `json:"guild,omitempty"`
+	GuildNumber string `json:"guildNumber,omitempty"`
+	GuildFace   bool   `json:"guildFace,omitempty"`
 }
 
 // Load reads captures.json in dir (testdata/ in this repository).

@@ -251,6 +251,7 @@ func (t *Tracker) unseen() {
 func (t *Tracker) iconEvidence(slot string, ic *detect.Icon) evidence {
 	e := evidence{who: -1, number: -1, covered: ic.State.Covered}
 	if ic.State.Kind == detect.Cooling && ic.State.Number != "" {
+		// Tenths ("0.7", under a second) don't parse: no number, as the cooldown is all but over.
 		if n, err := strconv.Atoi(ic.State.Number); err == nil {
 			e.number = n
 		}
@@ -494,6 +495,7 @@ func (t *Tracker) readGuild(now time.Time, rd *detect.Reading) {
 		o = obsReady
 	case detect.Cooling:
 		o = obsCooling
+		// Tenths ("0.7") don't parse: under a second, the timer is left to run out on its own.
 		if v, err := strconv.Atoi(rd.Guild.Number); err == nil && rd.Guild.Number != "" {
 			n = v
 		}

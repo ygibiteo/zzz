@@ -41,6 +41,8 @@ Everything except `internal/win` and `cmd/zzz`'s `*_windows.go` is plain Go and 
 - **Look-alike icons** (the umbrellas' Specials, Heavenquaker's and Nameless Spear's) never pick a martial art out;
   the other icon does. The library finds them itself.
 - **A running cooldown beats "blocked".** Dark with no number means blocked only if the skill was ready.
+- **Under a second the HUD shows tenths ("0.7").** The decimal point must survive reading, or it becomes 7 seconds;
+  the tracker uses whole seconds only.
 - **A cast is only a cast from a state read on the HUD.** A cooldown zzz didn't see start (at start, after a swap or
   a gap) is read, not reported as a cast.
 - **Guild War only after the guild skill's own face** (`detect.GuildFace`): outside it the same spot reads as

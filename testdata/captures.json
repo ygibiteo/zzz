@@ -1049,7 +1049,9 @@
     },
     "layout": "advanced",
     "expect": {
-      "art": "nameless-sword"
+      "art": "nameless-sword",
+      "guild": "ready",
+      "guildFace": true
     }
   },
   {
@@ -1297,6 +1299,179 @@
     "expect": {
       "art": "peakwane-spear",
       "specialNumber": "5"
+    }
+  },
+  {
+    "name": "art-unfettered-rope-dart-special-active",
+    "source": "art-unfettered-rope-dart-special-active.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "unfettered-rope-dart"
+    }
+  },
+  {
+    "name": "guild-cooling-full",
+    "source": "guild-skill-right-after-casting.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "guild": "cooling",
+      "guildNumber": "58"
+    }
+  },
+  {
+    "name": "guild-cooling-half",
+    "source": "guild-skill-part-way-half.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "guild": "cooling",
+      "guildNumber": "29",
+      "guildFace": true
+    }
+  },
+  {
+    "name": "guild-cooling-single-digit",
+    "source": "guild-skill-single-digit.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "guild": "cooling",
+      "guildNumber": "4",
+      "guildFace": true
+    }
+  },
+  {
+    "name": "guild-cooling-under-1s",
+    "source": "guild-skill-less-than-1.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "guild": "cooling",
+      "guildNumber": "0.7"
+    }
+  },
+  {
+    "name": "guild-mounted",
+    "source": "guild-mount-active.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "",
+      "guild": "cooling",
+      "guildNumber": "2"
+    }
+  },
+  {
+    "name": "guild-silenced",
+    "source": "guild-silenced-all.png",
+    "client": {
+      "x": 0,
+      "y": 0,
+      "w": 3840,
+      "h": 2160
+    },
+    "crop": {
+      "x": 2842,
+      "y": 1771,
+      "w": 538,
+      "h": 313
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "nameless-sword",
+      "guild": "unavailable"
+    }
+  },
+  {
+    "name": "res-1080p",
+    "source": "res-1080p-correct.png",
+    "client": {
+      "x": 2,
+      "y": 45,
+      "w": 1920,
+      "h": 1080
+    },
+    "crop": {
+      "x": 1421,
+      "y": 886,
+      "w": 269,
+      "h": 157
+    },
+    "layout": "advanced",
+    "expect": {
+      "art": "snowparting-blade"
     }
   }
 ]

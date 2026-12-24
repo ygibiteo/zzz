@@ -5,7 +5,7 @@
 //	go run ./cmd/replay -time testdata    what each step of a frame costs at 4K, against the budget
 //
 // The check runs five tests. 1: every crop against the full library must read exactly as captures.json says,
-// martial art and cooldown numbers. 2: each state capture with its own look removed (a state nobody captured) may
+// martial art, cooldown numbers and the guild skill's spot (whose own face may show only where it is expected). 2: each state capture with its own look removed (a state nobody captured) may
 // come out unknown, never wrong. 3: with a martial art removed (a new one after a patch), its crops must come out
 // unknown. 4: synthetic cooldown layers half and 60% over both icons of every base crop, with and without its own
 // looks, may come out unknown, never wrong. 5: scripted sequences of crops through the engine and tracker (start,
@@ -26,10 +26,12 @@ import (
 	"github.com/ygibiteo/zzz/internal/icons"
 )
 
-// reading is one crop and its Q and Special icons as the client reads them, keyed by slot for Identify.
+// reading is one crop and its Q and Special icons as the client reads them, keyed by slot for Identify, and the
+// guild skill's spot when the layout has one.
 type reading struct {
 	c     captures.Capture
 	icons map[string]*detect.Icon
+	guild *detect.State
 }
 
 func main() {
@@ -93,25 +95,41 @@ func run(dir string, check bool) error {
 		if err != nil {
 			return err
 		}
-		readings = append(readings, reading{c: c, icons: captures.ReadIcons(f, l, digits)})
+		r := reading{c: c, icons: captures.ReadIcons(f, l, digits)}
+		if l.HasGuild() {
+			st := detect.ReadState(f.Img, f.Diamond(l.Guild, l.Half), digits)
+			r.guild = &st
+		}
+		readings = append(readings, r)
 	}
 
 	// Test 1 pins detection down: every crop, whether it added a look or not, must read exactly as captures.json
-	// says. It counts its own failures, since it prints every line without -check.
+	// says: the martial art, the numbers, and the guild skill's spot. It counts its own failures, since it prints
+	// every line without -check.
 	fmt.Println("1. Every crop against the full library")
 	right := 0
 	for _, r := range readings {
 		res := lib.Identify(r.icons, nil)
 		q, sp := r.icons[detect.SlotQ].State, r.icons[detect.SlotSpecial].State
 		ok := res.Art == r.c.Expect.Art && q.Number == r.c.Expect.QNumber && sp.Number == r.c.Expect.SpecialNumber
+		guild := ""
+		if r.guild != nil {
+			e := r.c.Expect
+			face := detect.GuildFace(*r.guild)
+			ok = ok && face == e.GuildFace && (e.Guild == "" || string(r.guild.Kind) == e.Guild && r.guild.Number == e.GuildNumber)
+			guild = " | guild skill " + describe(*r.guild)
+			if face {
+				guild += ", its face"
+			}
+		}
 		if !check || !ok {
 			mark := "ok  "
 			if !ok {
 				mark = "FAIL"
 				failures++
 			}
-			fmt.Printf("  %s %-46s %-20s want %-20s Q %s | Special %s (%s)\n",
-				mark, r.c.Name, show(res.Art), show(r.c.Expect.Art), describe(q), describe(sp), res.Why)
+			fmt.Printf("  %s %-46s %-20s want %-20s Q %s | Special %s%s (%s)\n",
+				mark, r.c.Name, show(res.Art), show(r.c.Expect.Art), describe(q), describe(sp), guild, res.Why)
 		}
 		if ok {
 			right++

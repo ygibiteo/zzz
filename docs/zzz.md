@@ -105,13 +105,22 @@ Trialedge Spear). The ready test sets no condition on the top rows, and numbers 
 
 The HUD's numbers and UID share one font (`digits.json`: 0–9, I, D). No fixed brightness finds the text: the UID is
 thin, slightly see-through white that peaks at 0.80 at 1440p, over tan ground or bluish stones. So a text pixel is
-one at least 0.15 brighter than its local mean (over a window about as tall as the text) with saturation ≤ 0.25. On a
-cooldown's dark layer plain near-white is used instead (brightness ≥ 0.8, saturation ≤ 0.15): local contrast would
-split a digit that crosses the layer's edge. Text pixels are split into components, pieces of one glyph merged when
-they share at least half the narrower one's columns, and each glyph stretched onto a 12×20 grid. In a line, a gap
-wider than 60% of the text height is a space. A glyph's score is its NCC with a template minus 0.5 × |log(aspect ratio difference)|, which keeps a 1
-from matching a 7. A cooldown number sits in the middle of the icon (±0.6 half-diagonal), 0.3–0.95 half-diagonal
-tall, every glyph a digit scoring ≥ 0.55. Two digits read as one number.
+one at least 0.15 brighter than its local mean (over a window about as tall as the text) with saturation ≤ 0.25. Text
+pixels are split into components, pieces of one glyph merged when they share at least half the narrower one's
+columns, and each glyph stretched onto a 12×20 grid. In a line, a gap wider than 60% of the text height is a space. A
+glyph's score is its NCC with a template minus 0.5 × |log(aspect ratio difference)|, which keeps a 1 from matching a
+7.
+
+A cooldown number sits in the middle of the icon (±0.6 half-diagonal), 0.3–0.95 half-diagonal tall, every glyph a
+digit scoring ≥ 0.55. Two digits read as one number. It is read by local contrast first, and by plain near-white
+(brightness ≥ 0.8, saturation ≤ 0.15) only when contrast finds glyphs of a number's size it can't read all of. On
+every non-ready icon of the 70 crops, contrast read every number near-white read, mostly with higher scores, and no
+number where there is none; on a match video's softer frames near-white also lost half a digit on the layer's edge
+("29" on the guild skill), which contrast read.
+
+Under a second the HUD shows tenths: "0.7". A dot in the lower half of the line between two digits is kept as a
+decimal point; without it "0.7" would read as 07, seven seconds. The tracker doesn't use tenths (they don't parse as
+whole seconds): the cooldown is all but over, and its timer runs out on its own.
 
 ### 4.4 The library
 
@@ -119,6 +128,8 @@ tall, every glyph a digit scoring ≥ 0.55. Two digits read as one number.
 stacks), made by `go run ./cmd/iconlib library` from the crops listed in `testdata/captures.json`. A crop's `look`
 says what it adds ("base", "q", "special"); `art` (default `expect.art`) says whose look it is, which differs when the
 crop should read as unknown (Vernal's active Special: its Q is gone, so nothing on screen picks Vernal out).
+Unfettered Rope Dart's lit Special (full stacks) is the look from `art-unfettered-rope-dart-special-follow-up`, named
+before it was known what it shows; `art-unfettered-rope-dart-special-active` matches it at 0.99.
 
 Look-alike families are found when the library loads: two martial arts whose looks in a slot (same kind) correlate
 at 0.85 or more. Outside them, no two martial arts' looks score above 0.73 (Heavenwill Gauntlet's Q against
@@ -171,6 +182,13 @@ Outside Guild War the guild skill's spot holds other things that the state reade
 262–272°) or cooling (beige, saturation 0.13–0.32, never a number). The guild skill's face is hue 27°, saturation
 0.39. So only a reading with hue 15–40° and saturation ≥ 0.33, ready, or cooling with a number, is the guild skill.
 
+In a match video's frames, the cooling guild skill's dimmed face measures hue 25–31°, saturation 0.32–0.34 (video
+compression washes the color a little): "29" and "4" pass, "0.7" just misses. Fully covered right after a cast
+("58"), no face shows, so it doesn't pass either. Neither matters once Guild War has started: it lasts until the face
+has been missing for 3 minutes. Mounted, the spot holds one of the mount's skills (white, saturation 0.03, sometimes
+with a number): never the face. The replay check (test 1) checks the face on every crop: it passes only on the three
+crops expected to (`guild-war`, `guild-cooling-half`, `guild-cooling-single-digit`).
+
 ### 4.8 The UID (`ReadUID`)
 
 The UID line ("ID: 1234567890") is read from the strip, matched against `^ID ?(\d{8,12})`, and refused if any digit
@@ -184,10 +202,11 @@ Every frame: the guild skill's state and one quick signature per icon. An icon i
 number) at once when its signature correlates under 0.9 with the last reading's (a swap, a cast, a menu), otherwise
 at most every 500 ms while it changes at all (under 0.995: a cooldown's edge and number). Buffers are reused.
 
-Measured with `go run ./cmd/replay -time testdata` on 55 4K crops (M4 Pro, one core): every frame 0.21 ms; both icons
-read again 1.09 ms; both against your two weapons 0.23 ms; against all 24 martial arts 2.4 ms. Average frame during
-cooldowns 0.48 ms and 1.9 KB; while icons match neither weapon 0.71 ms and 3 KB. Budget: under 1 ms and 50 KB. As
-first ported it was 6.75 ms and 3.1 MB.
+Measured with `go run ./cmd/replay -time testdata` on 61 4K crops (M4 Pro, one core): every frame 0.26 ms; both icons
+read again 1.07 ms; both against your two weapons 0.25 ms; against all 24 martial arts 2.5 ms. Average frame during
+cooldowns 0.52 ms and 6.4 KB; while icons match neither weapon 0.77 ms and 7.5 KB. Budget: under 1 ms and 50 KB. As
+first ported it was 6.75 ms and 3.1 MB. (Reading numbers by contrast first, with near-white as the fallback on dark
+icons whose strokes look number-sized, added about 0.04 ms and 5 KB a frame.)
 
 ## 5. The runtime rules (`internal/track`)
 
@@ -217,7 +236,8 @@ One goroutine owns the tracker. Each frame's reading is turned into evidence per
    ready → ready; cooling → a cast if the skill was read ready or blocked on the HUD (timed at its first frame; a
    cooldown never seen starting is read, not reported as a cast), the timer 60 s until a number is read; dark with no
    number → blocked after 1 s if it was ready, never over a running cooldown. The number wins when the timer is 1 s
-   or more off, once two frames agree on it (Fight Again and other cuts). A timer that runs out is ready (estimated).
+   or more off, once two frames agree on it (Fight Again and other cuts); tenths (under a second) aren't used. A timer
+   that runs out is ready (estimated).
 7. **HUD hidden** after 2 s without a counted or waiting frame (the commander view dims the member; timers keep
    counting). **HUD not found** after 60 s without a counted frame. After a gap, guild skills are estimates until read.
 8. **Guild War** starts when the guild skill's own face is seen on 2 counted frames in a row and ends after 3 minutes
@@ -242,7 +262,11 @@ display mode). The engine also reads the UID (§4.8) and says which regions to c
 | zzz starts mid-match | Nothing is read until the full rule picks a martial art in 5 frames; last session's slots only say which slot. A cooldown already running is read, not reported as a cast. |
 | Guild skill cast | Cooling in 2 frames after ready: a cast, sent at once with the timer from the number (60 s until read). |
 | Fight Again or another cut | The number differs by 1 s or more in 2 frames: the timer follows it at once. |
-| Silenced, no Endurance, carrying, mounted | Dark icons confirm the weapon in negative; a ready guild skill becomes blocked after 1 s; a cooling one keeps its timer. |
+| Silenced, no Endurance | Every icon goes dark, the guild skill's too. Dark icons confirm the weapon in negative (a real silenced frame: 0.93 against the 0.75 bar); a ready guild skill becomes blocked after 1 s; a cooling one keeps its timer. |
+| Mounted | The whole cluster shows the mount's skills, the guild skill's spot included (a mount skill, sometimes with a number). Nothing confirms a weapon: frames don't count, the member is dimmed after 2 s, and the guild skill keeps its state; the mount's number is never read as its. |
+| Carrying (an objective, in Guild War) | Not captured yet. If the icons go dark it is like silenced; if they are replaced, like mounted. |
+| The guild skill under a second ("0.7") | Read with its decimal point and not used: the timer runs out on its own and the HUD's ready face follows. |
+| A soft frame (a video, low bitrate) | Read like a sharp one: the match video's frames read right, numbers included. |
 | Map, menu, death, cutscene, alt-tab, HUD hidden out of combat | Frames don't count; after 2 s the member is dimmed; timers keep counting; nothing is guessed. |
 | Human Wall, or a martial art the library doesn't know (after a patch) | Visible icons match neither weapon: frames don't count, dimmed after 2 s, the full rule finds nothing; weapons kept. |
 | A follow-up nobody captured | One icon still confirms the weapon; the frame counts and the unknown icon is saved. |
@@ -421,12 +445,15 @@ request, and the password never leaves zzz (the page only learns whether one is 
 
 ## 13. Tools and checks
 
-- `go run ./cmd/replay -check testdata` (CI): 1. every crop reads as `captures.json` says (martial art and numbers);
-  2. each state capture with its own look removed is right or unknown, never wrong; 3. each martial art removed
-  leaves its crops unknown; 4. synthetic cooldown layers at 50% and 60% are right or unknown, never wrong; 5.
-  scripted sequences through the engine (start, a weapon never seen, swaps both ways, HUD hidden and back, Guild War,
-  a covered Q next to a confirming Special, a loadout change after a menu, a swap to a weapon the loadout changed)
-  end as scripted. Also fails when `library.json` is stale.
+- `go run ./cmd/replay -check testdata` (CI): 1. every crop reads as `captures.json` says (martial art, numbers, and
+  the guild skill's spot: its state and number where given, and its own face only where expected); 2. each state
+  capture with its own look removed is right or unknown, never wrong; 3. each martial art removed leaves its crops
+  unknown; 4. synthetic cooldown layers at 50% and 60% are right or unknown, never wrong; 5. scripted sequences
+  through the engine end as scripted: start, a weapon never seen, swaps both ways, HUD hidden and back, Guild War, a
+  covered Q next to a confirming Special, a loadout change after a menu, a swap to a weapon the loadout changed, a
+  guild skill cast with its timer from the number, a cut and tenths, silenced (the weapon stays, a ready guild skill
+  is blocked), silenced during a cooldown (the timer keeps running), and mounted (frames don't count). Also fails
+  when `library.json` is stale.
 - `go run ./cmd/replay -time testdata`: the per-frame costs of §4.9.
 - `go run ./cmd/iconlib crop -src <folders>` cuts crops from the maintainer's full screenshots; `digits` builds the
   font from a UID line passed on the command line; `library` rebuilds `library.json`.
@@ -479,14 +506,13 @@ request, and the password never leaves zzz (the page only learns whether one is 
 
 ## 15. Known gaps
 
-- No real dark Q (no Endurance) has been captured; the dark-icon thresholds come from Specials.
-- The guild skill's cooling look is checked on synthetic icons and Base.png's ready face; the recorder keeps the first
-  real ones.
-- Unfettered Rope Dart's lit Special (full stacks) has never been captured: its base capture shows the Special
-  inactive, and another a follow-up. Every other Special that waits for stacks has both looks.
-- Simple mode's guild skill spot isn't measured. Native 1080p has no real crop with the HUD shown; the 4K crops
-  scaled down are never wrong (1080p: 53 right, 3 unknown; 1440p: 55 right, 1 unknown), but the replay check has no
-  scaled crops.
+- The guild skill's cooling faces (`guild-cooling-*`), the silenced and the mounted crops come from a match video
+  shown at 4K, softer than the game's own frames; the guild skill's ready face only from `guild-war` (Base.png).
+  The recorder keeps real ones from the first matches.
+- Carrying an objective in Guild War hasn't been captured.
+- Simple mode's guild skill spot isn't measured.
+- Native 1080p has one real crop (`res-1080p`, Snowparting Blade, read right at 0.97); the 4K crops scaled down are
+  never wrong (1080p: 53 right, 3 unknown; 1440p: 55 right, 1 unknown).
 - The capture library copies the whole display (about 100 MB of buffers at 4K), and the game's frame rate with zzz
   running hasn't been measured. Budgets: under 200 MB, under 2% FPS lost with no stutter, under 1 KB/s up. If it is
   over, the fix is a region copy in the library.

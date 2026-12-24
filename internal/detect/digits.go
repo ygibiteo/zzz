@@ -36,8 +36,8 @@ type GlyphTemplate struct {
 type contrastMap struct {
 	x0, y0, w, h int       // the rectangle, in image pixels
 	v, mean      []float32 // brightness and its local mean, row-major over the rectangle
-	// onDark is for cooldown numbers: white drawn over the cooldown's own dark layer, where plain near-white works
-	// and local contrast would split a digit that crosses the layer's edge.
+	// onDark reads plain near-white instead: a cooldown number's white over the cooldown's own dark layer. It is
+	// readNumber's fallback for when local contrast can't read a number.
 	onDark bool
 }
 
@@ -116,13 +116,21 @@ func (m *contrastMap) whiteness(img *image.RGBA, x, y int) float64 {
 
 func clamp01(v float64) float64 { return math.Max(0, math.Min(1, v)) }
 
-// Glyphs finds text glyphs in the rectangle, left to right, and the text height. onDark is for cooldown numbers.
-// Pieces of one glyph that the threshold split apart are merged when they share at least half of the narrower
-// piece's columns and touch vertically; blobs much shorter than the text (a colon's dots, specks) are dropped.
+// Glyphs finds text glyphs in the rectangle, left to right, and the text height. onDark reads near-white instead
+// of local contrast. Pieces of one glyph that the threshold split apart are merged when they share at least half of
+// the narrower piece's columns and touch vertically; blobs much shorter than the text (a colon's dots, specks) are
+// dropped.
 func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) {
+	gl, textHeight, _ := findGlyphs(img, r, onDark)
+	return gl, textHeight
+}
+
+// findGlyphs is Glyphs, plus the dropped blobs small enough to be a dot (a decimal point, or a speck), in image
+// coordinates.
+func findGlyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64, []box) {
 	x0, y0, w, h := r.Min.X, r.Min.Y, r.Dx(), r.Dy()
 	if w <= 0 || h <= 0 {
-		return nil, 0
+		return nil, 0, nil
 	}
 	sc := glyphPool.Get().(*glyphScratch)
 	defer glyphPool.Put(sc)
@@ -177,22 +185,27 @@ func Glyphs(img *image.RGBA, r image.Rectangle, onDark bool) ([]Glyph, float64) 
 		}
 	}
 	if len(heights) == 0 {
-		return nil, 0
+		return nil, 0, nil
 	}
 	sort.Ints(heights)
 	textHeight := float64(heights[len(heights)/2])
 
-	// Characters are about the text's height: this drops a colon's dots, specks and anything much taller.
+	// Characters are about the text's height: this drops a colon's dots, specks and anything much taller. Small,
+	// squarish blobs are kept aside as dots.
 	var out []Glyph
+	var dots []box
 	for _, c := range merged {
-		ch := float64(c.Y1 - c.Y0 + 1)
+		ch, cw := float64(c.Y1-c.Y0+1), float64(c.X1-c.X0+1)
+		b := box{X0: x0 + c.X0, Y0: y0 + c.Y0, X1: x0 + c.X1, Y1: y0 + c.Y1, N: c.N}
 		if ch < 0.7*textHeight || ch > 1.4*textHeight {
+			if ch <= 0.4*textHeight && cw <= 0.4*textHeight {
+				dots = append(dots, b)
+			}
 			continue
 		}
-		b := box{X0: x0 + c.X0, Y0: y0 + c.Y0, X1: x0 + c.X1, Y1: y0 + c.Y1, N: c.N}
-		out = append(out, Glyph{box: b, aspect: float64(c.X1-c.X0+1) / ch, grid: glyphGrid(img, b, cm)})
+		out = append(out, Glyph{box: b, aspect: cw / ch, grid: glyphGrid(img, b, cm)})
 	}
-	return out, textHeight
+	return out, textHeight, dots
 }
 
 // glyphGrid stretches the glyph's box onto the grid, 3×3 samples per cell, so 13 px glyphs at 1080p and 27 px
@@ -307,28 +320,60 @@ func ReadLine(glyphs []Glyph, textHeight float64, templates []GlyphTemplate) (st
 }
 
 // readNumber reads the cooldown number on an icon: white glyphs across the middle (wide enough for two digits),
-// not the corners, where charge badges sit. Every glyph must look like a digit, or there is no number.
+// not the corners, where charge badges sit. Every glyph must look like a digit, or there is no number. Under a
+// second the HUD shows tenths ("0.7"), which come back with their decimal point.
+//
+// Local contrast reads first: on soft frames (a video's), near-white loses part of a digit and voids the number.
+// Near-white is the fallback when contrast finds glyphs of a number's size but can't read them all.
 func readNumber(img *image.RGBA, d Diamond, digits []GlyphTemplate) string {
 	if len(digits) == 0 {
 		return ""
 	}
 	r := image.Rect(int(d.CX-0.6*d.Half), int(d.CY-0.6*d.Half), int(d.CX+0.6*d.Half), int(d.CY+0.6*d.Half))
-	gl, _ := Glyphs(img, r, true)
-	number := ""
+	number, sized := numberIn(img, r, d.Half, digits, false)
+	if number == "" && sized > 0 {
+		number, _ = numberIn(img, r, d.Half, digits, true)
+	}
+	return number
+}
+
+// numberIn reads the number in r one way (onDark: near-white; otherwise local contrast). It also returns how many
+// glyphs had a cooldown number's size: with none, the other way has nothing to read either.
+func numberIn(img *image.RGBA, r image.Rectangle, half float64, digits []GlyphTemplate, onDark bool) (string, int) {
+	gl, _, dots := findGlyphs(img, r, onDark)
+	// Only glyphs of a cooldown number's size count; others are something else on the icon. They are kept in gl's
+	// own memory: a glyph is about 1 KB.
+	sized := gl[:0]
 	for _, g := range gl {
-		// Only glyphs of a cooldown number's size count; others are something else on the icon.
-		h := float64(g.Height())
-		if h < 0.3*d.Half || h > 0.95*d.Half {
-			continue
+		if h := float64(g.Height()); h >= 0.3*half && h <= 0.95*half {
+			sized = append(sized, g)
 		}
+	}
+	number := ""
+	for i, g := range sized {
 		// One doubtful glyph voids the number: no number is safer than a wrong one.
 		ch, score, _ := classify(g, digits)
 		if ch < "0" || ch > "9" || len(ch) != 1 || score < 0.55 {
-			return ""
+			return "", len(sized)
+		}
+		if i > 0 && decimalPoint(sized[i-1], g, dots) {
+			number += "."
 		}
 		number += ch
 	}
-	return number
+	return number, len(sized)
+}
+
+// decimalPoint reports whether a dot sits between glyphs a and b, in the lower half of their line and down to their
+// baseline: the decimal point of tenths. Without it, "0.7" would read as 07, seven seconds.
+func decimalPoint(a, b Glyph, dots []box) bool {
+	h := a.Height()
+	for _, d := range dots {
+		if d.X0 > a.box.X1 && d.X1 < b.box.X0 && d.Y0 >= a.box.Y0+h/2 && d.Y1 >= a.box.Y1-h/4 && d.Y1 <= a.box.Y1+h/5 {
+			return true
+		}
+	}
+	return false
 }
 
 // CooldownGlyph is the tallest glyph in the middle of an icon: its cooldown number when it has one digit. The
