@@ -40,7 +40,8 @@ Needs 64-bit Windows 10 (version 2004 or later) or 11, and Go (free, about 70 MB
           cd <where you put zzz>
           go run ./cmd/zzz
 
-      A normal (not administrator) terminal works too, but then hotkeys don't reach zzz while the game is in front.
+      It has to be an administrator terminal: zzz asks for administrator rights, and Windows refuses to start it
+      from a normal one ("The requested operation requires elevation").
 
 zzz keeps its settings, log, snapshots and recordings in `%AppData%\zzz`.
 

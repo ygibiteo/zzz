@@ -1,6 +1,6 @@
 // Command iconlib is the maintainer tool that turns screenshots of the game into zzz's built-in data.
 //
-//	go run ./cmd/iconlib crop -src ~/wwm-gvg-captures,~/Documents/wwm/apps/2t
+//	go run ./cmd/iconlib crop -src <folder>,<folder>
 //	    cuts the skill cluster out of every screenshot listed in testdata/captures.json into testdata/<name>.png
 //	go run ./cmd/iconlib digits -src <screenshot> -client x,y,w,h -text "<the line's characters>"
 //	    builds the HUD font (internal/icons/digits.json) from the UID line of a screenshot, plus a 9 from a cooldown

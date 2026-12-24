@@ -13,7 +13,7 @@ import (
 )
 
 // SetDPIAware marks the process per-monitor DPI aware (v2), so window and capture coordinates are physical pixels.
-// The manifest says the same; this covers `go run`, which has no manifest.
+// The manifest says the same (it is linked into every amd64 build, `go run` included); this covers builds without it.
 func SetDPIAware() {
 	const perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, (HANDLE)-4
 	// The function arrived in Windows 10 1703; calling a missing one would panic.
