@@ -1,0 +1,338 @@
+# zzz: how it works
+
+The reference for zzz, the Windows client: what it reads, every rule and threshold, every scenario, and where each
+lives in the code. The private server has its own (`ygibiteo/zzz-server`, `docs/zzz-server.md`). **Update this file in
+the same commit as any behavior change.**
+
+## 1. What zzz is
+
+zzz reads the Where Winds Meet HUD's skill cluster on the member's PC: which two martial arts the member carries
+(Q and Special icons), which weapon is in hand, and the state and time left of each weapon's Guild War skill (the
+orange "EX" diamond). It sends that state to the guild's zzz-server and, with the commander view on, shows every
+member's. It only reads the screen: no game memory, no injection, no input, no gameplay keys.
+
+Each martial art has one Guild War skill, so knowing the martial art in hand says which guild skill it is.
+
+## 2. Privacy rules
+
+- The UID is read from the bottom-left of the screen and sent only in `hello`. It is never logged, never saved by the
+  recorder (which saves skill-cluster crops only), and shown masked on the settings page (`12••••••90`).
+- `testdata/` holds crops of the skill cluster only; full screenshots stay on the maintainer's machine.
+  `internal/icons/digits.json` holds averaged character shapes, from which no UID can be read back.
+- The password is stored encrypted for the Windows account (DPAPI) and sent only in `hello`, never in a URL or log.
+
+## 3. The HUD
+
+Positions are shares of the game's client area (`internal/detect/layout.go`); only 16:9 is supported. An icon's
+half-diagonal is a share of the client height.
+
+| | Advanced (default display mode) | Simple |
+|---|---|---|
+| Q (Martial Art) | 0.7659, 0.9187 | 0.8063, 0.8538 |
+| Special | 0.8005, 0.9187 | 0.8365, 0.7996 |
+| Guild skill (Guild War only) | 0.8508, 0.8611 | not measured yet |
+| Half-diagonal | 0.0250 | 0.0345 |
+
+Light, Heavy and TAB aren't read: Light and Heavy follow the weapon type, and TAB shows the weapon you would swap to,
+is shared by some martial arts, and goes dark for 2 s after a TAB-skill swap.
+
+Only small regions are captured (`internal/engine`): Advanced x 0.74–0.88, y 0.82–0.965; Simple x 0.76–0.88,
+y 0.74–0.90; both while the layout is unknown; the UID strip x 0–0.145, y 0.962–0.999 while the UID is being read.
+
+## 4. Detection (`internal/detect`)
+
+### 4.1 Signatures
+
+An icon is sampled as a 24×24 grid of mean brightness (HSV value) over its inner 80% (the rim and key label left
+out); only the cells whose centers fall inside the diamond count. Each cell also records its share of near-white
+pixels (brightness ≥ 0.82, saturation ≤ 0.15): a cooldown number. Signatures compare by zero-mean normalized
+cross-correlation (NCC), which ignores brightness and contrast. A live icon is sampled at 125 placements (±6% shift
+each way, ±6% size) and the best placement wins.
+
+The 125 placements come from one summed-area table (`sumTable`), so each costs 4 lookups a cell; they equal `Sample`
+exactly (checked: largest difference 0). Ready icons and looks compare as unit vectors (dot product).
+
+### 4.2 State reader (`ReadState`)
+
+The face color comes from the icon itself: the median color of the bottom rows' (17–21 of 24) brighter two thirds,
+which a cooldown uncovers first and covers last. Most faces are beige; Everspring's Q is red, Museflow's Special gold,
+the guild skill orange. A pixel matches the face within 12° of hue, a saturation band of ±max(0.05, 0.3×face's),
+and at least 0.3 brightness. "Face at the bottom" needs face brightness ≥ 0.3, saturation ≥ 0.1 and 45% of the bottom
+pixels matching.
+
+| State | Rule |
+|---|---|
+| Ready | face at the bottom, face brightness ≥ 0.55 (ready faces 0.64–0.92, cooling 0.40–0.46), face share ≥ 0.4 |
+| Cooling | a number read, or a dimmed face at the bottom with no face in rows 2–4. `Covered` = the first two face rows ÷ 24 |
+| Unavailable | no face at the bottom and median brightness < 0.4: no Endurance, silenced, a Special waiting for stacks |
+| None | anything else: an unusual face, or no icon |
+
+The number is read only for icons that aren't ready (it is the costly part). `RefHue/RefSat/RefBright` keep the face
+color. `Covered` is measured on the inner 80%: a layer over the top share f of the icon reads as 1.25f − 0.125.
+
+### 4.3 Numbers and the font
+
+The HUD's numbers and UID share one font (`digits.json`: 0–9, I, D). Text is found by local contrast (or plain
+near-white on a cooldown's dark layer), split into components, merged when pieces share columns, and stretched onto
+a 12×20 grid. A glyph's score is its NCC with a template minus 0.5 × |log(aspect ratio difference)|, which keeps a 1
+from matching a 7. A cooldown number sits in the middle of the icon (±0.6 half-diagonal), 0.3–0.95 half-diagonal
+tall, every glyph a digit scoring ≥ 0.55. Two digits read as one number.
+
+### 4.4 The library
+
+`internal/icons/library.json` holds 73 looks (24 martial arts, Q and Special; 7 inactive: Specials waiting for
+stacks), made by `go run ./cmd/iconlib library` from the crops listed in `testdata/captures.json`. A crop's `look`
+says what it adds ("base", "q", "special"); `art` (default `expect.art`) says whose look it is, which differs when the
+crop should read as unknown (Vernal's active Special: its Q is gone, so nothing on screen picks Vernal out).
+
+Look-alike families are found when the library loads: two martial arts whose looks in a slot (same kind) correlate
+at 0.85 or more. Today: Soulshade, Vernal and Everspring Umbrella's Specials; Heavenquaker and Nameless Spear's
+Specials. No two martial arts share both icons.
+
+### 4.5 Picking a martial art: the full rule (`Identify`)
+
+How an icon is compared with a martial art's looks:
+
+| Icon state | Compared with | Weight |
+|---|---|---|
+| Ready | lit looks, all cells | 1 |
+| None | lit looks, all cells | 0.6 |
+| Cooling, at most half covered | lit looks, the uncovered cells minus the number's | share of cells used |
+| Unavailable | inactive looks as they are (0.8); lit looks inverted (0.6) | |
+
+Martial art c is accepted when (1) one of its icons matches its own look at 0.8 or more, (2) every comparable icon
+agrees: c's family score there is 0.6 or more, (3) every other martial art is ruled out by some icon: c's family
+score there is 0.8 or more and 0.2 ahead, and the other isn't c's look-alike there, and (4) no icon contradicts it
+(another non-look-alike scoring 0.8 or more and 0.1 ahead). Exactly one must pass, or the answer is unknown.
+
+Why "at most half covered": synthetic cooldown layers at 60% made 2 of 24 missing martial arts read as another
+(Riven Twinblades as Nameless Sword); at half, none (replay test 4).
+
+### 4.6 Keeping the weapon in hand (`Compare`, used by the tracker)
+
+Only your two weapons are compared, so less is needed: a cooling icon counts while 30% uncovered. An icon confirms
+weapon W at 0.8 (0.75 for a dark icon) and 0.2 ahead of the other weapon. It can't confirm when the two weapons are
+look-alikes in that slot, nor, with the other weapon unknown, when W's icon there has any look-alike. Dark icons'
+own martial art scored 0.79–0.96 inverted, others ≤ 0.59, a hidden HUD's dark scene ≤ 0.60.
+
+### 4.7 The guild skill's face (`GuildFace`)
+
+Outside Guild War the guild skill's spot holds other things that the state reader takes for ready (purple faces, hue
+262–272°) or cooling (beige, saturation 0.13–0.32, never a number). The guild skill's face is hue 27°, saturation
+0.39. So only a reading with hue 15–40° and saturation ≥ 0.33, ready, or cooling with a number, is the guild skill.
+
+### 4.8 The UID (`ReadUID`)
+
+The UID line ("ID: 1234567890") is read from the strip, matched against `^ID ?(\d{8,12})`, and refused if any digit
+scores under 0.6. The engine accepts a UID read the same 3 times in a row, reading once a second until then and once
+a minute after (another account could log in). On 58 of the owner's screenshots it read the same UID every time; it
+reads nothing rather than a wrong number when unsure. A UID typed in settings wins.
+
+### 4.9 The per-frame reader (`Reader`)
+
+Every frame: the guild skill's state and one quick signature per icon. An icon is read again (125 placements, state,
+number) at once when its signature correlates under 0.9 with the last reading's (a swap, a cast, a menu), otherwise
+at most every 500 ms while it changes at all (under 0.995: a cooldown's edge and number). Buffers are reused.
+
+Measured with `go run ./cmd/replay -time testdata` on 55 4K crops (M4 Pro, one core): every frame 0.21 ms; both icons
+read again 1.09 ms; both against your two weapons 0.23 ms; against all 24 martial arts 2.4 ms. Average frame during
+cooldowns 0.48 ms and 1.9 KB; while icons match neither weapon 0.71 ms and 3 KB. Budget: under 1 ms and 50 KB. As
+first ported it was 6.75 ms and 3.1 MB.
+
+## 5. The runtime rules (`internal/track`)
+
+One goroutine owns the tracker. Each frame's reading is turned into evidence per icon, then:
+
+1. **Which weapon.** One icon confirming a weapon is enough, unless the other confirms the other weapon (then the
+   frame doesn't count). An icon matching neither (a lit face under 0.6 for both) next to a confirming one is an
+   uncaptured look: the frame counts and the icon is saved to `unknown-icons`.
+2. **Countdowns.** Whenever a frame counts, zzz notes when each Q and Special cooldown on screen ends, for that
+   weapon: started by a fully covered icon (≥ 0.9, not cooling the frame before) as a cast does, refreshed from icons
+   that confirm the weapon, cleared when the icon is ready. Covered icons whose numbers all continue one weapon's
+   countdowns show that weapon: a number fits when it is within 1.25 s of the countdown (the HUD shows whole seconds,
+   about end − now + 0.5; readings can be 0.5 s old) and the layer's edge within 0.15 of 1.25·left/total − 0.125. A
+   number that fits neither weapon (a misread, a cooldown cut short or never seen) makes the frame wait. A sudden change
+   alone is never taken as a swap: a misread looks the same.
+3. **Waiting.** Q and Special visible but unable to tell (covered, numbers unfit): no reading changes, and the HUD
+   still counts as up (no dimming).
+4. **New or changed martial art.** When no icon confirms a weapon, the full rule runs over all martial arts at most
+   once a second, and on every frame while one is pending. The same martial art in 5 frames in a row is assigned: the
+   first one to slot A (or B if last session's B), a weapon never seen to the empty slot, and with both slots known a
+   new one replaces the weapon in hand (a loadout change). A non-match never replaces a weapon.
+5. **Swaps.** The other weapon shown on 3 counted frames in a row; readings wait meanwhile. Both weapons' guild
+   skills become estimates until read again.
+6. **The guild skill** (weapon in hand, Guild War only), each reading needing 2 counted frames in a row:
+   ready → ready; cooling → a cast if the skill was read ready or blocked on the HUD (timed at its first frame; a
+   cooldown never seen starting is read, not reported as a cast), the timer 60 s until a number is read; dark with no
+   number → blocked after 1 s if it was ready, never over a running cooldown. The number wins when the timer is 1 s
+   or more off, once two frames agree on it (Fight Again and other cuts). A timer that runs out is ready (estimated).
+7. **HUD hidden** after 2 s without a counted or waiting frame (the commander view dims the member; timers keep
+   counting). **HUD not found** after 60 s without a counted frame. After a gap, guild skills are estimates until read.
+8. **Guild War** starts when the guild skill's own face is seen on 2 counted frames in a row and ends after 3 minutes
+   without it while frames count (death or the map don't end it). Outside it, no guild skill state is sent.
+
+What is sent (`View.State`): the weapon in hand, HUD hidden, in Guild War, and per weapon its martial art, status
+(ready, cooling, unavailable = blocked, unknown), time left (cooling, up to 180 s), whether it is an estimate
+(off-hand, HUD hidden, or not read), and the time since its last cast if under 60 s. `View.Differs` decides what is
+news to the server: timers moving on their own aren't, a timer corrected by 1 s or more is.
+
+## 6. The engine (`internal/engine`)
+
+Frames go to one reader per layout. While the layout is unknown, each is tried for 2 s in turn (Advanced first); the
+first one whose frame counts is kept. With no counted frame for 30 s the layouts are tried again (the member changed
+display mode). The engine also reads the UID (§4.8) and says which regions to capture next.
+
+## 7. Scenarios
+
+| Scenario | What zzz does |
+|---|---|
+| zzz starts mid-match | Nothing is read until the full rule picks a martial art in 5 frames; last session's slots only say which slot. A cooldown already running is read, not reported as a cast. |
+| Guild skill cast | Cooling in 2 frames after ready: a cast, sent at once with the timer from the number (60 s until read). |
+| Fight Again or another cut | The number differs by 1 s or more in 2 frames: the timer follows it at once. |
+| Silenced, no Endurance, carrying, mounted | Dark icons confirm the weapon in negative; a ready guild skill becomes blocked after 1 s; a cooling one keeps its timer. |
+| Map, menu, death, cutscene, alt-tab, HUD hidden out of combat | Frames don't count; after 2 s the member is dimmed; timers keep counting; nothing is guessed. |
+| Human Wall, or a martial art the library doesn't know (after a patch) | Visible icons match neither weapon: frames don't count, dimmed after 2 s, the full rule finds nothing; weapons kept. |
+| A follow-up nobody captured | One icon still confirms the weapon; the frame counts and the unknown icon is saved. |
+| Q, then Special, then the guild skill cast | Q's and Special's fresh countdowns keep the weapon known; the cast is seen at once. |
+| Swap (TAB skill or mouse wheel) | The other weapon on Q or Special for 3 frames; its guild skill is read at once. |
+| Swap back a few seconds after casting both of that weapon's skills | Their numbers continue the countdowns noted then: the swap is seen in 0.3 s. |
+| A number misread, or a cooldown zzz never saw start | The numbers fit neither weapon: readings wait until an icon uncovers. Late, never on the wrong weapon. |
+| An effect flash over the guild skill | One odd frame changes nothing (2 frames needed). |
+| HUD blinking | Frames that don't count are skipped; dimming needs 2 s. |
+| Loadout change mid-match | Icons match neither weapon; the full rule picks the new martial art in 5 frames; it replaces the weapon in hand. The other slot keeps its martial art (estimated) until seen. |
+| Two weapons with look-alike Specials | The Special can't tell them apart; the Q (or countdowns) does. |
+| Outside Guild War | Weapons recognized, "not in Guild War", no guild skill states. |
+| Simple display mode | Recognized; no guild skill (its spot isn't measured): the chip says to switch to Advanced. |
+| The game minimized or in the background | 2 frames a second; overlays hide while minimized or closed. |
+| The game on another monitor, or moved | Capture follows the display holding the client area's center. |
+| UAC prompt, display mode change | The capture library rebuilds its stream; frames older than 2 s don't count meanwhile. |
+| A crash in a worker | It restarts after 1 s (doubling to 30 s); the chip says "detection restarting". |
+| Network drop, server restart | See §9: the link reconnects; timers keep counting on the server. |
+| Exclusive fullscreen | Overlays can't show over it: play borderless or windowed. |
+| HDR | Untested; the shares have margins. Turn HDR off for Guild War if readings look off. |
+
+## 8. The Windows layer (`internal/win`, `cmd/zzz`)
+
+- **Process.** Administrator (the manifest, `winres/winres.json`, as `cmd/zzz/rsrc_windows_amd64.syso`), because the
+  game runs elevated and Windows only lets an elevated app read its keys. Per-monitor DPI aware v2, so coordinates
+  are physical pixels. One instance per session (mutex `Local\zzz-guild-war-skills`).
+- **Game window.** The largest visible window of `wwm.exe`, looked up every 2 s; its client area via
+  `GetClientRect` and `ClientToScreen`.
+- **Capture.** Desktop Duplication (`go-mswin/screencapture`) on the display holding the client area's center,
+  capped at 10 fps; it delivers frames only when the screen changes. Only the regions of §3 are copied (BGRA to
+  RGBA). A frame is borrowed until the next one, so the last crops are kept; a crop older than 2 s no longer counts.
+- **Frame rate.** 10 a second; 2 when the game is closed, minimized or in the background, or the HUD is hidden after
+  the weapons are known (before that, recognizing needs full speed).
+- **Overlays.** Layered windows: topmost, click-through, never focused, no taskbar entry, and excluded from capture
+  (`WDA_EXCLUDEFROMCAPTURE`) so zzz never reads its own drawing. Positions are shares of the client area (they
+  follow the window); move mode (`Ctrl+F10`) makes them draggable and saves where they're dropped.
+- **Hotkeys.** Raw Input (`RIDEV_INPUTSINK`) on a hidden window, matched with exact modifiers
+  (`internal/hotkey`); `RegisterHotKey` doesn't fire while the game is in front. The keys also reach the game.
+- **Threads.** The UI thread owns the windows; the detection, overlay and hotkey workers run apart and are restarted
+  after a crash; the tray runs on the main thread. Capture never waits for detection; detection never waits for the
+  network (the link keeps only the newest state).
+- **Files** in `%AppData%\zzz`: `settings.json`, `logs\zzz.log` (1 MB, 2 kept; repeated errors once a minute with a
+  count), `snapshots\`, `recordings\` (twice a second while on, newest 500 MB), `unknown-icons\` (once a minute per
+  slot, newest 400 files).
+
+## 9. The connection (`internal/link`)
+
+- **Address.** A full `ws://` or `wss://` URL is used as typed (`http(s)://` becomes `ws(s)://`). Without a scheme,
+  IP addresses, `localhost` and `.local` names get `ws://` (port 8787 if none), everything else `wss://`; the path
+  defaults to `/ws`. The settings page warns when `ws://` leaves the local network (not loopback, private,
+  link-local, Tailscale's 100.64/10 or `.local`).
+- **Session.** Dial (10 s), `hello`, `welcome` within 5 s (its `serverNow` sets the clock offset; every server message
+  refreshes it). The newest state is sent when `Differs` (at most every 500 ms) and every 5 s as a heartbeat. Ping
+  every 10 s, pong within 5 s. `watch` follows the commander view.
+- **Reconnects** after 1, 2, 4 s, then every 5 s ±20%, forever; a session that worked restarts the count.
+
+| Close | zzz |
+|---|---|
+| 4001 wrong password, 4002 version, 4003 bad name or UID, 4005 replaced | Shows why and waits for new settings: retrying a wrong password would lock the address out; two zzz with one UID would replace each other forever. |
+| 4004 server full | Retries every 30 s. |
+| 1001 server restarting | Retries after 1 s. |
+| 4006 flooding, network errors | The backoff above. |
+
+- **Roster.** Kept for the commander view: members, the last 6 casts, the server clock offset. Countdowns use the
+  server's clock, so wrong PC clocks don't matter.
+
+## 10. The protocol (`protocol/`)
+
+One WebSocket at `/ws`, JSON text frames with a `t` field, whole state in every message (a lost or repeated message
+is harmless). Client: `hello`, `state` (on change, at most 2 a second, and every 5 s), `watch`. Server: `welcome`,
+`roster` (on watch, reconnect, overflow), `member`, `cast`, `left`. Limits: 2 KB per client message, 256 KB per server
+message. Close codes 4001–4006 as above. Protocol changes start here, get released, then the server moves to the tag.
+
+## 11. The overlays (`internal/overlay`)
+
+Sizes are designed for 1440 px and scaled by client height × the size setting; opacity from settings.
+
+- **Self chip:** `zzz · <connection>`, then the weapon in hand first and the other (`~` marks an estimate), then
+  notes: a snapshot saved, detection restarting, not administrator, game not running, HUD not found (60 s in front of
+  the game), switch to Advanced, not in Guild War, moving overlays.
+- **Commander view** (`F10`, `Shift+F10` cycles): a header with who's online and the ready count per category
+  (Protect, Heal, Anti-heal, Control, Damage, Move); **By skill** groups martial arts by category, owners ready first;
+  **By member** lists squads then names with both weapons; **Recent casts** the last 6 with seconds ago. A box is
+  green when ready, solid on the weapon in hand and dashed off-hand (swap first); `~12s` is an estimate; members
+  offline or with the HUD hidden are faded; members outside Guild War show no guild skills. A cooldown that ran out
+  on the server's clock shows ready (nobody has seen it yet).
+- **Debug boxes:** the sampled diamonds with their readings, and the tracker's conclusions.
+
+`go run ./cmd/preview` draws them from sample data.
+
+## 12. Settings (`internal/settings`)
+
+| Setting | Default | Range |
+|---|---|---|
+| Server address | empty (the page opens on first run) | see §9 |
+| Password | none | encrypted with DPAPI; can't be decrypted on another account (type it again) |
+| Name | empty, required | 1–24 characters |
+| Squad | none | 1–8 |
+| UID | read from the screen | 8–12 digits, only if reading fails |
+| Show my chip | on | |
+| Size | 100% | 75–150% |
+| Opacity | 90% | 50–100% |
+| Positions | chip 0.745, 0.79; commander 0.74, 0.12 | dragged in move mode; "Reset positions" |
+| Hotkeys | F10, Shift+F10, Ctrl+F10, Ctrl+Shift+F10 | letters, digits, F1–F24 and named keys, with Ctrl/Alt/Shift/Win; no duplicates |
+| Debug boxes, Recorder | off | also in the tray |
+
+A missing or broken `settings.json` gives the defaults (a broken one is kept as `settings.json.broken`); a field out
+of range takes its default. The page runs on `127.0.0.1` on a random port: the `Host` must be that address (no DNS
+rebinding) and API calls need the per-run token in `X-Zzz-Token` (other sites can't add it or read answers).
+
+## 13. Tools and checks
+
+- `go run ./cmd/replay -check testdata` (CI): 1. every crop reads as `captures.json` says (martial art and numbers);
+  2. each state capture with its own look removed is right or unknown, never wrong; 3. each martial art removed
+  leaves its crops unknown; 4. synthetic cooldown layers at 50% and 60% are right or unknown, never wrong; 5.
+  scripted sequences through the engine (start, a weapon never seen, swaps both ways, HUD hidden and back, Guild War,
+  a covered Q next to a confirming Special) end as scripted. Also fails when `library.json` is stale.
+- `go run ./cmd/replay -time testdata`: the per-frame costs of §4.9.
+- `go run ./cmd/iconlib crop -src <folders>` cuts crops from the maintainer's full screenshots; `digits` builds the
+  font from a UID line passed on the command line; `library` rebuilds `library.json`.
+- **Adding a look** (a follow-up, a new martial art): screenshot with the icon visible, add an entry to
+  `captures.json` (`look`, `art`, `expect`), `iconlib crop`, `iconlib library`, replay check; add new martial arts to
+  `martial-arts.json` with their category.
+- `gofmt -l .`, `GOOS=windows go vet ./...`, `GOOS=linux go vet ./...` (CI). No unit tests, by the owner's choice.
+- **Releases:** every push to main builds `zzz.exe` on Linux (no cgo), checks, and publishes `v1.0.<run>` with
+  `SHA256SUMS.txt`, as pre-releases while zzz is tested. The tag is the module version zzz-server imports.
+
+## 14. Decisions and why
+
+- **No unit tests** (the owner's choice); the replay check guards detection and the tracker in CI.
+- **TAB isn't read** (§3); cooldown numbers tell covered icons apart instead.
+- **Waiting over guessing:** whenever zzz can't tell, readings wait; they can be late, never on the wrong weapon.
+- **Countdowns from casts zzz saw, not number jumps:** a jump also happens on a misread.
+- **Region crops and cached readings** keep a frame under 1 ms next to the game.
+- **Raw Input and administrator rights**, as TwoTone: the only way hotkeys work with the elevated game in front.
+- **The server decides "offline"**, since it forwards changes, not heartbeats.
+- **Guild War only from the guild skill's own face**, measured against everything else that shows on that spot.
+
+## 15. Known gaps
+
+- No real dark Q (no Endurance) has been captured; the dark-icon thresholds come from Specials.
+- The guild skill's cooling look is checked on synthetic icons and Base.png's ready face; the recorder keeps the first
+  real ones.
+- Simple mode's guild skill spot isn't measured; native 1080p has no real crop with the HUD shown.
+- The Windows layer has only been built and vetted, not run, by CI; the first live match is its test (debug boxes,
+  recorder and snapshots are there for that).
